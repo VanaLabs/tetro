@@ -1,6 +1,6 @@
 import React from 'react';
 import { TetroBrand } from '@/components/tetro/TetroBrand';
-import { FileDown, Languages, ListChecks, ShieldCheck } from 'lucide-react';
+import { ArrowRight, FileDown, Languages, ListChecks, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OnboardingContainer } from '../OnboardingContainer';
 import { useOnboarding } from '@/contexts/OnboardingContext';
@@ -10,10 +10,10 @@ export function WelcomeStep({ totalSteps }: { totalSteps: number }) {
   const { goNext } = useOnboarding();
 
   const features = [
-    { icon: ShieldCheck, title: 'Privacy first', text: 'Everything runs on local models, so nothing leaves your device. Private enough for therapy sessions.' },
-    { icon: FileDown, title: 'Easy export', text: 'Save transcripts and summaries as PDF or Markdown to share.' },
-    { icon: ListChecks, title: 'Action items in one place', text: 'Action items from your summaries collect in one list you can check off.' },
-    { icon: Languages, title: 'Models for your language', text: 'Choose local models by language, including ones built for Armenian.' },
+    { icon: ShieldCheck, title: 'Local by default', text: 'Built-in models process recordings on your device.' },
+    { icon: Languages, title: 'Transcribe in your language', text: 'Choose a speech model for Armenian, English and more.' },
+    { icon: ListChecks, title: 'Keep track of tasks', text: 'Action items from your summaries appear in one list.' },
+    { icon: FileDown, title: 'Share your notes', text: 'Export a summary or transcript as PDF or Markdown.' },
   ];
 
   return (
@@ -27,15 +27,14 @@ export function WelcomeStep({ totalSteps }: { totalSteps: number }) {
           </span>
         </>
       }
-      description="Record, transcribe and summarize your meetings, privately on your device."
+      description="Follow the transcript as you record. Get a summary when you want one."
       step={1}
       totalSteps={totalSteps}
-      centered={true}
-      footer={<Button onClick={goNext} className="w-full h-11 tetro-key tetro-key-amber">Get started</Button>}
+      footer={<Button onClick={goNext} className="tetro-key tetro-key-amber">Get started <ArrowRight aria-hidden="true" /></Button>}
     >
-      <div className="tetro-welcome-features">
+      <div className={styles.features}>
         {features.map(({ icon: Icon, title, text }) => (
-          <div key={title} className="tetro-welcome-feature">
+          <div key={title} className={styles.feature}>
             <span aria-hidden="true"><Icon /></span>
             <div><strong>{title}</strong><p>{text}</p></div>
           </div>

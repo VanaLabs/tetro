@@ -1,5 +1,5 @@
-use crate::api::{MeetingDetails, MeetingTranscript};
-use crate::database::models::{MeetingModel, Transcript};
+use crate::api::{Meeting, MeetingDetails, MeetingTranscript};
+use crate::database::models::{DateTimeUtc, MeetingModel};
 use chrono::Utc;
 use sqlx::{Connection, Error as SqlxError, SqliteConnection, SqlitePool};
 use tracing::{error, info};
@@ -7,12 +7,20 @@ use tracing::{error, info};
 pub struct MeetingsRepository;
 
 impl MeetingsRepository {
-    pub async fn get_meetings(pool: &SqlitePool) -> Result<Vec<MeetingModel>, sqlx::Error> {
-        let meetings =
-            sqlx::query_as::<_, MeetingModel>("SELECT * FROM meetings WHERE deleted_at IS NULL ORDER BY created_at DESC")
-                .fetch_all(pool)
-                .await?;
-        Ok(meetings)
+    pub async fn get_meetings(pool: &SqlitePool) -> Result<Vec<Meeting>, SqlxError> {
+        let rows = sqlx::query_as::<_, (String, String, DateTimeUtc, Option<f64>)>(
+            "SELECT m.id, m.title, m.created_at,
+                    (SELECT MAX(t.audio_end_time) FROM transcripts t WHERE t.meeting_id = m.id)
+             FROM meetings m WHERE m.deleted_at IS NULL ORDER BY m.created_at DESC",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.into_iter().map(|(id, title, created_at, duration_seconds)| Meeting {
+            id,
+            title,
+            created_at: created_at.0.to_rfc3339(),
+            duration_seconds,
+        }).collect())
     }
 
     pub async fn delete_meeting(pool: &SqlitePool, meeting_id: &str) -> Result<bool, SqlxError> {
@@ -73,28 +81,15 @@ impl MeetingsRepository {
         }
 
         if let Some(meeting) = meeting {
-            // Get all transcripts for this meeting
-            let transcripts =
-                sqlx::query_as::<_, Transcript>("SELECT * FROM transcripts WHERE meeting_id = ?")
-                    .bind(meeting_id)
-                    .fetch_all(&mut *transaction)
-                    .await?;
-
+            let meeting_transcripts = sqlx::query_as::<_, MeetingTranscript>(
+                "SELECT id, transcript AS text, timestamp, audio_start_time, audio_end_time,
+                        duration, NULLIF(speaker, '') AS speaker
+                 FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time, rowid",
+            )
+            .bind(meeting_id)
+            .fetch_all(&mut *transaction)
+            .await?;
             transaction.commit().await?;
-
-            // Convert Transcript to MeetingTranscript
-            let meeting_transcripts = transcripts
-                .into_iter()
-                .map(|t| MeetingTranscript {
-                    id: t.id,
-                    text: t.transcript,
-                    timestamp: t.timestamp,
-                    audio_start_time: t.audio_start_time,
-                    audio_end_time: t.audio_end_time,
-                    duration: t.duration,
-                    speaker: None,
-                })
-                .collect::<Vec<_>>();
 
             Ok(Some(MeetingDetails {
                 id: meeting.id,
@@ -135,35 +130,32 @@ impl MeetingsRepository {
         meeting_id: &str,
         limit: i64,
         offset: i64,
-    ) -> Result<(Vec<Transcript>, i64), SqlxError> {
+    ) -> Result<(Vec<MeetingTranscript>, i64), SqlxError> {
         if meeting_id.trim().is_empty() {
             return Err(SqlxError::Protocol(
                 "meeting_id cannot be empty".to_string(),
             ));
         }
 
-        // Get total count of transcripts for this meeting
-        let total: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?"
-        )
-        .bind(meeting_id)
-        .fetch_one(pool)
-        .await?;
-
-        // Get paginated transcripts ordered by audio_start_time
-        let transcripts = sqlx::query_as::<_, Transcript>(
-            "SELECT * FROM transcripts
-             WHERE meeting_id = ?
-             ORDER BY audio_start_time ASC
-             LIMIT ? OFFSET ?"
+        // A replacement transcript must not change the count or labels mid-page.
+        let mut tx = pool.begin().await?;
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
+            .bind(meeting_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let transcripts = sqlx::query_as::<_, MeetingTranscript>(
+            "SELECT id, transcript AS text, timestamp, audio_start_time, audio_end_time,
+                    duration, NULLIF(speaker, '') AS speaker
+             FROM transcripts WHERE meeting_id = ?
+             ORDER BY audio_start_time, rowid LIMIT ? OFFSET ?",
         )
         .bind(meeting_id)
         .bind(limit)
         .bind(offset)
-        .fetch_all(pool)
+        .fetch_all(&mut *tx)
         .await?;
-
-        Ok((transcripts, total.0))
+        tx.commit().await?;
+        Ok((transcripts, total))
     }
 
     pub async fn update_meeting_title(

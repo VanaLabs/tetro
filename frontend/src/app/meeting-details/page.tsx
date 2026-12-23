@@ -5,9 +5,11 @@ import { MeetingSummary, SummaryProcessResponse, Transcript } from "@/types";
 import PageContent from "./page-content";
 import { useRouter, useSearchParams } from "next/navigation";
 
+import { toast } from 'sonner';
 import { invoke } from "@tauri-apps/api/core";
 import { RECOMMENDED_SUMMARY_MODEL } from "@/lib/recommended-models";
 import { LoaderIcon } from "lucide-react";
+import { saveSummaryModel } from "@/lib/summaryModel";
 import { useConfig } from "@/contexts/ConfigContext";
 import { usePaginatedTranscripts } from "@/hooks/usePaginatedTranscripts";
 import { parseSummaryContent } from "@/lib/summary-content";
@@ -26,7 +28,7 @@ function MeetingDetailsContent() {
   const meetingId = searchParams.get('id');
   const source = searchParams.get('source'); // Check if navigated from recording
   const { setCurrentMeeting, refetchMeetings } = useSidebar();
-  const { isAutoSummary } = useConfig(); // Get auto-summary toggle state
+  const { recordingPosition, autoSummaryMeetingId, consumeAutoSummary, setModelConfig } = useConfig();
   const router = useRouter();
   const [meetingDetails, setMeetingDetails] = useState<MeetingDetailsResponse | null>(null);
   const [summaryResponse, setSummaryResponse] = useState<SummaryProcessResponse | null>(null);
@@ -34,7 +36,7 @@ function MeetingDetailsContent() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [shouldAutoGenerate, setShouldAutoGenerate] = useState<boolean>(false);
-  const [hasCheckedAutoGen, setHasCheckedAutoGen] = useState<boolean>(false);
+
 
   // Use pagination hook for efficient transcript loading
   const {
@@ -49,7 +51,10 @@ function MeetingDetailsContent() {
     loadMore,
     refetch,
     error: transcriptError,
-  } = usePaginatedTranscripts({ meetingId: meetingId || '' });
+  } = usePaginatedTranscripts({
+    meetingId: meetingId || '',
+    initialCount: source === 'recording' && recordingPosition?.meetingId === meetingId ? recordingPosition.count : 0,
+  });
 
   // First-run fallback when no summary model is saved yet: Qwen 3.5 2B, on this device if it's
   // downloaded, otherwise through Ollama if it's pulled there.
@@ -67,61 +72,6 @@ function MeetingDetailsContent() {
     }
     return null;
   }, []);
-
-  // Set up auto-generation - respects DB as source of truth
-  const setupAutoGeneration = useCallback(async () => {
-    if (hasCheckedAutoGen) return; // Only check once
-
-    // Only auto-generate if navigated from recording
-    if (source !== 'recording') {
-      console.log('Not from recording navigation, skipping auto-generation');
-      setHasCheckedAutoGen(true);
-      return;
-    }
-
-    // Respect user's auto-summary toggle preference
-    if (!isAutoSummary) {
-      console.log('Auto-summary is disabled in settings');
-      setHasCheckedAutoGen(true);
-      return;
-    }
-
-    try {
-      // Check what's currently in database
-      const currentConfig = await invoke('api_get_model_config') as any;
-
-      // If DB already has a model, use it (never override!)
-      if (currentConfig && currentConfig.model) {
-        console.log('Using existing model from DB:', currentConfig.model);
-        setShouldAutoGenerate(true);
-        setHasCheckedAutoGen(true);
-        return;
-      }
-
-      // DB is empty - fall back to the recommended model if it's available
-      const provider = await findRecommendedModel();
-
-      if (provider) {
-        console.log(`💾 DB empty, using ${RECOMMENDED_SUMMARY_MODEL} (${provider}) as initial default`);
-
-        await invoke('api_save_model_config', {
-          provider,
-          model: RECOMMENDED_SUMMARY_MODEL,
-          whisperModel: 'large-v3',
-          apiKey: null,
-          ollamaEndpoint: null,
-        });
-
-        setShouldAutoGenerate(true);
-      } else {
-        console.log(`⚠️ No model configured and ${RECOMMENDED_SUMMARY_MODEL} not found`);
-      }
-    } catch (error) {
-      console.error('❌ Failed to setup auto-generation:', error);
-    }
-
-    setHasCheckedAutoGen(true);
-  }, [hasCheckedAutoGen, findRecommendedModel, source, isAutoSummary]);
 
   // Sync meeting metadata from pagination hook to meeting details state
   useEffect(() => {
@@ -173,7 +123,6 @@ function MeetingDetailsContent() {
     setError(null);
     setIsLoading(true);
     // Reset auto-generation state to allow new meeting to be checked
-    setHasCheckedAutoGen(false);
     setShouldAutoGenerate(false);
   }, [meetingId]);
 
@@ -225,30 +174,39 @@ function MeetingDetailsContent() {
     return () => { cancelled = true; };
   }, [meetingId]);
 
-  // Auto-generation check: runs when meeting is loaded with no summary
+  // A saved recording can request one summary. Opening an old meeting, refreshing,
+  // or following a link must never start a job on its own.
+  const autoReady = !!meetingId && source === 'recording' && autoSummaryMeetingId === meetingId
+    && !isLoading && meetingDetails?.id === meetingId && meetingDetails.transcripts.length > 0
+    && summaryResponse?.status === 'idle' && meetingSummary === null;
   useEffect(() => {
-    const checkAutoGen = async () => {
-      // Only auto-generate if:
-      // 1. We have meeting details
-      // 2. No summary exists
-      // 3. Meeting has transcripts
-      // 4. Haven't checked yet
-      if (
-        meetingDetails &&
-        !isLoading &&
-        summaryResponse?.status === 'idle' &&
-        meetingSummary === null &&
-        meetingDetails.transcripts &&
-        meetingDetails.transcripts.length > 0 &&
-        !hasCheckedAutoGen
-      ) {
-        console.log('No summary found, checking for auto-generation...');
-        await setupAutoGeneration();
+    if (!autoReady || !meetingId) return;
+    let cancelled = false;
+    const prepare = async () => {
+      const current = await invoke<{ model?: string } | null>('api_get_model_config');
+      if (cancelled) return;
+      if (!current?.model) {
+        const provider = await findRecommendedModel();
+        if (cancelled) return;
+        if (!provider) {
+          consumeAutoSummary(meetingId);
+          toast.info('Choose a summary model in Settings to summarize this recording.');
+          return;
+        }
+        const selected = await saveSummaryModel({ provider, model: RECOMMENDED_SUMMARY_MODEL });
+        if (!cancelled) setModelConfig(selected);
       }
+      if (!cancelled) setShouldAutoGenerate(true);
     };
+    void prepare().catch(error => {
+      if (cancelled) return;
+      console.error('Could not prepare the summary model', error);
+      consumeAutoSummary(meetingId);
+      toast.error('Could not start the summary. Check your summary model in Settings.');
+    });
+    return () => { cancelled = true; };
+  }, [autoReady, meetingId, findRecommendedModel, consumeAutoSummary, setModelConfig]);
 
-    checkAutoGen();
-  }, [meetingDetails, meetingSummary, summaryResponse, isLoading, hasCheckedAutoGen, setupAutoGeneration]);
 
   if (error) {
     return (
@@ -278,8 +236,8 @@ function MeetingDetailsContent() {
     initialSummary={summaryResponse}
     meeting={meetingDetails}
     summaryData={meetingSummary}
-    shouldAutoGenerate={shouldAutoGenerate}
-    onAutoGenerateComplete={() => setShouldAutoGenerate(false)}
+    shouldAutoGenerate={autoReady && shouldAutoGenerate}
+    onAutoGenerateComplete={() => { consumeAutoSummary(meetingDetails.id); setShouldAutoGenerate(false); }}
     onMeetingUpdated={async () => {
       // Refetch meeting details to get updated title from backend
       await fetchMeetingDetails();

@@ -4,10 +4,18 @@ import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHand
 import { Summary, SummaryDataResponse, BlockNoteBlock } from '@/types';
 import { AISummary } from './index';
 import { Block } from '@blocknote/core';
-import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react';
+import { FormattingToolbar, FormattingToolbarController, SuggestionMenuController, getFormattingToolbarItems, useBlockNoteEditor, useComponentsContext, useCreateBlockNote } from '@blocknote/react';
+import { Headphones, TextSearch } from 'lucide-react';
+import { usePlaybackAvailable } from '@/lib/playback-availability';
+import { SummarySource, type SourceCue } from './SummarySource';
+import type { LocateAction } from '@/lib/summary-locate';
+import { childOwnsDismiss } from '@/lib/editor-dismiss';
+import { LinkControl, tetroEditorPopover, tetroEditorSelect } from './TetroEditorMenus';
+import { TOOLBAR_GAP, placeToolbar } from '@/lib/toolbar-placement';
 import { BlockNoteView } from '@blocknote/shadcn';
 import { TetroSlashMenu } from './TetroSlashMenu';
 import { tetroEditorDropdown } from './TetroEditorDropdown';
+import { tetroEditorTooltip } from './TetroEditorTooltip';
 import { blocksToMarkdownSafely } from '@/lib/blocknote-markdown';
 import { useTheme } from '@/contexts/ThemeContext';
 import { invoke } from '@tauri-apps/api/core';
@@ -30,9 +38,71 @@ interface BlockNoteSummaryViewProps {
     created_at: string;
   };
   onDirtyChange?: (isDirty: boolean) => void;
+  /** Selected summary text, the text of its block(s), and whether to play the recording there. */
+  onLocate?: LocateAction;
 }
 
+/** First buttons in the selection toolbar: find the selected words in the transcript, or play them. */
+function LocateButtons({ onLocate, meetingId, setCue }: { onLocate: LocateAction; meetingId?: string; setCue: (cue: SourceCue | null) => void }) {
+  const editor = useBlockNoteEditor();
+  const Components = useComponentsContext();
+  const recording = usePlaybackAvailable(meetingId);
+  if (!Components) return null;
+  const run = (play: boolean) => {
+    // The browser's selection keeps a line break between paragraphs; BlockNote's text joins them.
+    const text = window.getSelection()?.toString() || editor.getSelectedText();
+    if (!text.trim()) return;
+    const blocks = editor.getSelection()?.blocks ?? [editor.getTextCursorPosition().block];
+    const blockId = blocks[0]?.id;
+    setCue(null);
+    onLocate(text, blocks.map(block => blockText(block.content)).join(' '), play,
+      blockId ? (seconds, closest) => setCue({ blockId, seconds, closest }) : undefined);
+  };
+  return <>
+    <Components.FormattingToolbar.Button className="tetro-locate-button" label="Show in transcript" mainTooltip="Show in transcript" icon={<TextSearch size={16} />} onClick={() => run(false)} />
+    {recording !== false && <Components.FormattingToolbar.Button className="tetro-locate-button" label="Listen" mainTooltip="Listen" icon={<Headphones size={16} />} onClick={() => run(true)} />}
+    <span className="tetro-locate-divider" aria-hidden="true" />
+  </>;
+}
+
+// The selection toolbar's position. BlockNote's own placement measures the toolbar before it wraps to its
+// final size and checks the wrong container, so near the top of the summary it could land under the
+// summary's header. Here: above the selection when it fits inside the visible summary, otherwise below;
+// if neither fits, on the roomier side. Always kept inside the summary pane.
+type FloatingOptions = NonNullable<Parameters<typeof FormattingToolbarController>[0]['floatingOptions']>;
+type ToolbarMiddleware = Exclude<NonNullable<FloatingOptions['middleware']>[number], false | null | undefined>;
+const placeInSummary: ToolbarMiddleware = {
+  name: 'tetroPlaceInSummary',
+  fn: ({ x, y, rects, elements }) => {
+    const pane = (elements.floating as HTMLElement).closest<HTMLElement>('.tetro-summary-scroll');
+    if (!pane) return { x, y: rects.reference.y - TOOLBAR_GAP - rects.floating.height };
+    const reference = (elements.reference as { getBoundingClientRect(): DOMRect }).getBoundingClientRect();
+    // rects.* are relative to the toolbar's offset parent; convert through the reference's two positions.
+    const dx = reference.left - rects.reference.x, dy = reference.top - rects.reference.y;
+    const spot = placeToolbar(reference, rects.floating, pane.getBoundingClientRect());
+    return { x: spot.left - dx, y: spot.top - dy, data: { side: spot.side } };
+  },
+};
+const TOOLBAR_FLOATING: FloatingOptions = {
+  middleware: [placeInSummary],
+  // Place it again whenever it changes size (it wraps to two rows in narrow panes) or the summary scrolls.
+  whileElementsMounted: (_reference, floating, update) => {
+    const observer = new ResizeObserver(() => update());
+    observer.observe(floating);
+    const pane = floating.closest('.tetro-summary-scroll');
+    pane?.addEventListener('scroll', update, { passive: true });
+    return () => { observer.disconnect(); pane?.removeEventListener('scroll', update); };
+  },
+};
+
+/** Toolbar buttons left out so the summary's selection toolbar fits on one row: alignment, and indenting (Tab and Shift+Tab do that). */
+export const TRIMMED_TOOLBAR_ITEMS = new Set(['textAlignLeftButton', 'textAlignCenterButton', 'textAlignRightButton', 'nestBlockButton', 'unnestBlockButton']);
+const summaryToolbarItems = () => getFormattingToolbarItems()
+  .filter(item => !TRIMMED_TOOLBAR_ITEMS.has(String(item.key)))
+  .map(item => item.key === 'createLinkButton' ? <LinkControl key={item.key}>{item}</LinkControl> : item);
+
 export interface BlockNoteSummaryViewRef {
+  focusEditor: () => void;
   saveSummary: () => Promise<void>;
   cancelEdits: () => void;
   getMarkdown: () => Promise<string>;
@@ -45,13 +115,20 @@ function replaceBlocksText(blocks: Block[], from: string, to: string): Block[] {
 }
 
 export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNoteSummaryViewProps>(({
-  summaryData, onSave, onSummaryChange, status = 'idle', error = null, onRegenerateSummary, meeting, onDirtyChange,
+  summaryData, onSave, onSummaryChange, status = 'idle', error = null, onRegenerateSummary, meeting, onDirtyChange, onLocate,
 }, ref) => {
   const data = summaryData as { markdown?: string; summary_json?: Block[] } | null;
   const modern = !!(data?.markdown || data?.summary_json);
   const { theme } = useTheme();
-  const editor = useCreateBlockNote({});
+  // Tab and Shift+Tab indent even while text is selected: the toolbar has no indent buttons.
+  const editor = useCreateBlockNote({ tabBehavior: 'prefer-indent' });
   const root = useRef<HTMLDivElement>(null);
+  const closeToolbar = useCallback<NonNullable<FloatingOptions['onOpenChange']>>((open, event) => {
+    if (open || childOwnsDismiss(event, root.current)) return;
+    editor.formattingToolbar.closeMenu();
+    editor.focus();
+  }, [editor]);
+  const [cue, setCue] = useState<SourceCue | null>(null);
   const loaded = useRef(false);
   const dirty = useRef(false);
   const base = useRef<Block[]>([]);
@@ -137,6 +214,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
 
   const changed = useCallback(() => {
     if (!loaded.current) return;
+    setCue(null);
     const current = [...editor.document]; setBlocks(current);
     const different = contentSignature(current) !== contentSignature(base.current);
     setDirty(different); setMessage('');
@@ -148,6 +226,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     const update = (event: Event) => {
       const detail = (event as CustomEvent).detail;
       if (detail.meetingId !== meeting?.id) return;
+      setCue(null);
       setRevision(r => r + 1);
       // Keep an open, unsaved draft in step with a name corrected in the transcript.
       if (dirty.current && detail.correction) {
@@ -204,14 +283,16 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     setBlocks([...editor.document]); try { localStorage.removeItem(draftKey); } catch { /* Keep the saved notes visible. */ } setDirty(false); setMessage(''); loaded.current = true;
     holdScroll(scrollTop);
   }, [draftKey, editor, holdScroll, scrollArea, setDirty]);
-  useImperativeHandle(ref, () => ({ saveSummary: save, cancelEdits: cancel, getMarkdown, isDirty }), [save, cancel, getMarkdown, isDirty]);
+  useImperativeHandle(ref, () => ({ focusEditor: () => editor.focus(), saveSummary: save, cancelEdits: cancel, getMarkdown, isDirty }), [editor, save, cancel, getMarkdown, isDirty]);
 
   if (!modern) return <AISummary summary={summaryData as Summary} status={status} error={error} onSummaryChange={onSummaryChange ?? (() => {})} onRegenerateSummary={onRegenerateSummary ?? (() => {})} meeting={meeting} />;
   return <div ref={root} className="tetro-notes-editor w-full" onClickCapture={event => prepareToggleCollapse(event.target, editor)}>
     {earlierDraft && <div className="tetro-edit-state" role="status"><span>Unfinished edits from an earlier version are available.</span><button className="tetro-link" onClick={() => { editor.replaceBlocks(editor.document, earlierDraft); setEarlierDraft(null); changed(); }}>Open those edits</button><button className="tetro-link" onClick={() => { try { localStorage.removeItem(draftKey); } catch {} setEarlierDraft(null); }}>Discard draft</button></div>}
-    <BlockNoteView editor={editor} onChange={changed} theme={theme} slashMenu={false} shadCNComponents={{ DropdownMenu: tetroEditorDropdown }}>
+    <BlockNoteView editor={editor} onChange={changed} theme={theme} slashMenu={false} formattingToolbar={!onLocate} shadCNComponents={{ Popover: tetroEditorPopover, Select: tetroEditorSelect, DropdownMenu: tetroEditorDropdown, Tooltip: tetroEditorTooltip }}>
       <SuggestionMenuController triggerCharacter="/" suggestionMenuComponent={TetroSlashMenu} />
+      {onLocate && <FormattingToolbarController floatingOptions={{ ...TOOLBAR_FLOATING, onOpenChange: closeToolbar }} formattingToolbar={() => <FormattingToolbar><LocateButtons key="tetro-locate" setCue={setCue} onLocate={onLocate} meetingId={meeting?.id} />{summaryToolbarItems()}</FormattingToolbar>} />}
     </BlockNoteView>
+    {cue && <SummarySource root={root} cue={cue} />}
     {(message || edits.length > 0) && <div className="tetro-edit-state" role="status">
       <span>{message || 'Tinted text was edited by you'}</span>
     </div>}

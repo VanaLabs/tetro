@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
+import { useLibrarySearch, type TranscriptSearchResult } from '@/hooks/useLibrarySearch';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import type { SummaryProcessResponse } from '@/types';
 
@@ -21,18 +22,6 @@ export interface CurrentMeeting {
   created_at?: string;
   /** Recording length in seconds, when known. */
   duration_seconds?: number;
-}
-
-// Search result type for transcript search
-interface TranscriptSearchResult {
-  id: string;
-  title: string;
-  matchContext: string;
-  timestamp: string;
-  /** Where the snippet was found. */
-  source?: 'title' | 'notes' | 'transcript';
-  audio_time?: number | null;
-  created_at?: string;
 }
 
 interface SummaryPoll {
@@ -114,8 +103,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [meetings, setMeetings] = useState<CurrentMeeting[]>([]);
   const [sidebarItems, setSidebarItems] = useState<SidebarItem[]>([]);
   const [isMeetingActive, setIsMeetingActive] = useState(false);
-  const [searchResults, setSearchResults] = useState<any[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
+  const { searchTranscripts, searchResults, isSearching } = useLibrarySearch();
   const [serverAddress, setServerAddress] = useState('');
   const [transcriptServerAddress, setTranscriptServerAddress] = useState('');
   const summaryPollsRef = React.useRef(new Map<string, SummaryPoll>());
@@ -236,30 +224,6 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
     }
     // The actual recording start/stop is handled in the Home component
-  };
-
-  // Function to search through meeting transcripts
-  const searchRequest = React.useRef(0);
-  const searchTranscripts = async (query: string) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      return;
-    }
-
-    const request = ++searchRequest.current;
-    try {
-      setIsSearching(true);
-
-      // Titles, notes and transcripts; one result per meeting.
-      const hits = await invoke('api_search_library', { query }) as Array<{ id: string; title: string; created_at: string; source: 'title' | 'notes' | 'transcript'; snippet: string; audio_time: number | null }>;
-      if (request !== searchRequest.current) return; // a newer search has started
-      setSearchResults(hits.map(h => ({ id: h.id, title: h.title, matchContext: h.source === 'title' ? '' : h.snippet, timestamp: '', source: h.source, audio_time: h.audio_time, created_at: h.created_at })));
-    } catch (error) {
-      console.error('Error searching transcripts:', error);
-      setSearchResults([]);
-    } finally {
-      setIsSearching(false);
-    }
   };
 
   // Summary polling management

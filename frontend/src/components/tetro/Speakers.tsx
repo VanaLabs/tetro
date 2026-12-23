@@ -34,7 +34,7 @@ export function SpeakersButton({ meetingId, hasLabels, onDone }: { meetingId: st
 
   return <Popover open={open} onOpenChange={o => !progress && setOpen(o)}>
     <PopoverTrigger asChild>
-      <Button variant="outline" size="sm" title="Label who is speaking (Beta)" aria-label="Speakers"><Users /><span className="hidden @[30rem]:inline">Speakers</span></Button>
+      <Button variant="outline" size="sm" title="Label who is speaking (Beta)" aria-label="Speakers"><Users /><span>Speakers</span></Button>
     </PopoverTrigger>
     <PopoverContent align="start" className="tetro-instructions">
       <label htmlFor="tetro-speaker-hint">Who was in this meeting? <span className="tetro-tag">Beta</span></label>
@@ -66,6 +66,6 @@ export function SpeakerTag({ name, meetingId, onRenamed }: { name: string; meeti
     {editing
       ? <input autoFocus value={value} onChange={e => setValue(e.target.value)} onBlur={() => void save()} aria-label={`Rename ${name}`}
           onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') { setValue(name); setEditing(false); } }} />
-      : <button onClick={() => setEditing(true)} title="Rename this speaker everywhere"><i aria-hidden="true" />{name}</button>}
+      : <button onClick={() => setEditing(true)} title="Rename this speaker everywhere"><i aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase()}</i><span>{name}</span></button>}
   </div>;
 }

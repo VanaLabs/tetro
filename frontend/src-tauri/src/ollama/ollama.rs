@@ -1,18 +1,41 @@
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::Mutex;
 use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use tauri::{command, AppHandle, Emitter, Runtime};
 use tokio::time::{timeout, Duration, sleep};
-use tokio::sync::RwLock;
 use futures_util::StreamExt;
 use once_cell::sync::Lazy;
 use crate::ollama::metadata::ModelMetadataCache;
 
 // Global set to track models currently being downloaded
-static DOWNLOADING_MODELS: Lazy<Arc<RwLock<HashSet<String>>>> = Lazy::new(|| {
-    Arc::new(RwLock::new(HashSet::new()))
-});
+static DOWNLOADING_MODELS: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+
+struct DownloadSlot(String);
+
+impl DownloadSlot {
+    fn acquire(model: &str) -> Result<Self, String> {
+        let mut active = DOWNLOADING_MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        if !active.insert(model.to_owned()) {
+            return Err(format!("Model {} is already being downloaded", model));
+        }
+        Ok(Self(model.to_owned()))
+    }
+}
+
+impl Drop for DownloadSlot {
+    fn drop(&mut self) {
+        DOWNLOADING_MODELS.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
+#[test]
+fn failed_or_cancelled_pull_releases_download_slot() {
+    let slot = DownloadSlot::acquire("test-pull").unwrap();
+    assert!(DownloadSlot::acquire("test-pull").is_err());
+    drop(slot);
+    assert!(DownloadSlot::acquire("test-pull").is_ok());
+}
 
 // Global cache for model metadata (5 minute TTL)
 static METADATA_CACHE: Lazy<ModelMetadataCache> = Lazy::new(|| {
@@ -248,22 +271,7 @@ pub async fn pull_ollama_model<R: Runtime>(
 ) -> Result<(), String> {
     let client = crate::network_security::client()?;
     let base_url = crate::network_security::endpoint(endpoint.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("http://localhost:11434"))?;
-    // Check if model is already being downloaded
-    {
-        let downloading = DOWNLOADING_MODELS.read().await;
-        if downloading.contains(&model_name) {
-            log::warn!("Model {} is already being downloaded, ignoring duplicate request", model_name);
-            return Err(format!("Model {} is already being downloaded", model_name));
-        }
-    }
-
-    // Mark model as downloading
-    {
-        let mut downloading = DOWNLOADING_MODELS.write().await;
-        downloading.insert(model_name.clone());
-        log::info!("Started download tracking for model: {}", model_name);
-    }
-
+    let slot = DownloadSlot::acquire(&model_name)?;
     let url = format!("{}/api/pull", base_url);
 
     let payload = serde_json::json!({
@@ -291,12 +299,6 @@ pub async fn pull_ollama_model<R: Runtime>(
         let status = response.status();
         let error_text = response.text().await.unwrap_or_else(|_| "Unknown error".to_string());
 
-        // Remove from downloading set on error
-        {
-            let mut downloading = DOWNLOADING_MODELS.write().await;
-            downloading.remove(&model_name);
-        }
-
         // Emit error event
         let _ = app_handle.emit(
             "ollama-model-download-error",
@@ -317,13 +319,6 @@ pub async fn pull_ollama_model<R: Runtime>(
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| {
             let error_msg = format!("Failed to read stream: {}", e);
-
-            // Remove from downloading set on stream error
-            let model_name_clone = model_name.clone();
-            tokio::spawn(async move {
-                let mut downloading = DOWNLOADING_MODELS.write().await;
-                downloading.remove(&model_name_clone);
-            });
 
             let _ = app_handle.emit(
                 "ollama-model-download-error",
@@ -357,7 +352,7 @@ pub async fn pull_ollama_model<R: Runtime>(
                         let progress = ((completed as f64 / total as f64) * 100.0) as u8;
 
                         // Only emit if progress changed significantly (reduces event spam)
-                        if progress != last_progress && (progress - last_progress >= 1 || progress == 100) {
+                        if progress != last_progress {
                             log::info!("Ollama download progress for {}: {}%", model_name, progress);
 
                             let _ = app_handle.emit(
@@ -377,12 +372,6 @@ pub async fn pull_ollama_model<R: Runtime>(
                 if let Some(error) = json.get("error").and_then(|v| v.as_str()) {
                     let error_msg = format!("Ollama error: {}", error);
 
-                    // Remove from downloading set on Ollama error
-                    {
-                        let mut downloading = DOWNLOADING_MODELS.write().await;
-                        downloading.remove(&model_name);
-                    }
-
                     let _ = app_handle.emit(
                         "ollama-model-download-error",
                         serde_json::json!({
@@ -396,12 +385,7 @@ pub async fn pull_ollama_model<R: Runtime>(
         }
     }
 
-    // Remove from downloading set before emitting completion
-    {
-        let mut downloading = DOWNLOADING_MODELS.write().await;
-        downloading.remove(&model_name);
-        log::info!("Removed {} from downloading set", model_name);
-    }
+    drop(slot);
 
     // Emit completion event
     let _ = app_handle.emit(

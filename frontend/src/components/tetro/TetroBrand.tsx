@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { emit } from '@tauri-apps/api/event';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useRecordingLevels } from '@/hooks/useRecordingLevels';
+import { signalLevel } from '@/lib/signal';
+import { WordmarkSpectrum } from './WordmarkSpectrum';
 import styles from './TetroBrand.module.css';
 
 export type SignalState = 'idle' | 'starting' | 'recording' | 'paused' | 'processing' | 'error';
@@ -35,25 +37,27 @@ export function TetroMark({ size = 32, state = 'idle', motion = true, className 
 }
 
 /** Uses the approved lettering rather than approximating it with an installed font. */
-export function TetroWordmark({ className = '', bars = [] }: { className?: string; bars?: number[] }) {
+export function TetroWordmark({ className = '', active, level = 0 }: { className?: string; active?: boolean; level?: number }) {
   return <span className={`${styles.wordmark} ${className}`} aria-hidden="true">
-    <span className={styles.gradient} />
-    <span className={styles.signal}>{bars.map((value, index) => <i key={index} style={{ transform: `scaleY(${Math.min(.78, value * .78)})` }} />)}</span>
+    <span className={styles.ink}><span className={styles.gradient} /></span>
+    {active !== undefined && <WordmarkSpectrum active={active} level={level} />}
   </span>;
 }
 
-export function TetroBrand({ variant = 'sidebar', state = 'idle', level = 0, motion = true, bars = [] }: SignalProps & { variant?: 'sidebar' | 'about' | 'welcome' | 'onboarding' | 'startup'; bars?: number[] }) {
-  return <span className={`${styles.lockup} ${styles[variant]}`} data-state={state} data-motion={motion ? 'on' : 'off'} style={{ '--brand-energy': level } as CSSProperties} aria-hidden="true">
-    <TetroWordmark bars={bars} />
+export function TetroBrand({ variant = 'sidebar', state = 'idle', level = 0, motion = true, className = '' }: SignalProps & { variant?: 'sidebar' | 'about' | 'welcome' | 'onboarding' | 'startup' }) {
+  const live = variant === 'sidebar' || variant === 'about';
+  return <span className={`${styles.lockup} ${styles[variant]} ${className}`} data-state={state} data-motion={motion ? 'on' : 'off'} aria-hidden="true">
+    <TetroWordmark active={live ? state === 'recording' && motion : undefined} level={level} />
   </span>;
 }
 
 export function TetroLiveBrand({ variant = 'sidebar' }: { variant?: 'sidebar' | 'about' }) {
-  const { status, isRecording, isPaused } = useRecordingState();
+  const { status, isRecording, isPaused, inputs } = useRecordingState();
   const state = signalState(status, isRecording, isPaused);
   const motion = useMotionVisibility();
-  const levels = useRecordingLevels(state === 'recording' && motion);
-  return <TetroBrand variant={variant} state={state} level={Math.max(levels.mic, levels.system)} bars={levels.history} motion={motion} />;
+  const muted = inputs.microphone_muted && inputs.system_muted;
+  const { mic, system } = useRecordingLevels(state === 'recording' && motion && !muted);
+  return <TetroBrand variant={variant} state={state} level={signalLevel(mic, system, inputs)} motion={motion} />;
 }
 
 /** Keeps native status and Reduce Motion in sync even when the sidebar is collapsed. */

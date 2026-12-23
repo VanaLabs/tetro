@@ -57,8 +57,14 @@ export function ShortcutSettings() {
     setCallDetection(on);
     try { await invoke('api_set_call_detection', { enabled: on }); } catch (e) { setCallDetection(!on); toast.error(String(e)); }
   };
+  // The native Help menu may open this section before the bindings have loaded.
+  useEffect(() => {
+    if (!shortcuts || typeof window === 'undefined' || !window.sessionStorage?.getItem('tetro.showShortcuts')) return;
+    window.sessionStorage.removeItem('tetro.showShortcuts');
+    document.getElementById('tetro-shortcuts')?.scrollIntoView({ block: 'center' });
+  }, [shortcuts]);
   if (!shortcuts) return null;
-  return <SettingGroup title={isMac ? 'Calls and shortcuts' : 'Shortcuts'}>
+  return <SettingGroup id="tetro-shortcuts" title={isMac ? 'Calls and shortcuts' : 'Shortcuts'}>
     {isMac && <SettingRow label="Notice calls" hint="When another app turns the microphone on, Tetro shows a dot by the menu-bar T and one quiet notification.">
       <Switch checked={callDetection} onCheckedChange={v => void toggleCallDetection(v)} aria-label="Notice calls" />
     </SettingRow>}

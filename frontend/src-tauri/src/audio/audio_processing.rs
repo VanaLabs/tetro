@@ -70,7 +70,9 @@ pub fn create_meeting_folder(
     ));
 
     // Create main meeting folder
-    std::fs::create_dir_all(&meeting_folder)?;
+    std::fs::create_dir_all(base_path)?;
+    // Never reuse an existing recording if two jobs picked the same name.
+    std::fs::create_dir(&meeting_folder)?;
 
     // Only create .checkpoints subdirectory if requested (when auto_save is true)
     if create_checkpoints_dir {

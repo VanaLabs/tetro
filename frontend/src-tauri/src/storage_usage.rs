@@ -100,8 +100,11 @@ pub async fn api_list_recordings(state: tauri::State<'_, crate::state::AppState>
 /// Deletes one recording folder. Only folders directly inside the recordings directory.
 #[tauri::command]
 pub async fn api_delete_recording(path: String) -> Result<(), String> {
+    if crate::audio::recording_commands::is_recording().await {
+        return Err("Finish saving your current recording before deleting audio.".into());
+    }
     let root = crate::audio::recording_preferences::get_default_recordings_folder().canonicalize().map_err(|e| e.to_string())?;
-    let target = std::path::PathBuf::from(&path).canonicalize().map_err(|_| "That recording no longer exists.".to_string())?;
+    let target = crate::recording_paths::folder_in(&root, std::path::Path::new(&path))?;
     if target.parent() != Some(root.as_path()) || !target.is_dir() {
         return Err("Only recordings inside Tetro's recordings folder can be deleted here.".into());
     }

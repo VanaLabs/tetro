@@ -142,9 +142,11 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
     }
   }, [isRecording, isPaused, isResuming]);
 
+  const errorHandlers = useRef({ onRecordingStop, onTranscriptionError });
+  errorHandlers.current = { onRecordingStop, onTranscriptionError };
   useEffect(() => {
     console.log('Setting up recording event listeners');
-    let unsubscribes: (() => void)[] = [];
+    const unsubscribes: (() => void)[] = [];
     let disposed = false;
 
     const setupListeners = async () => {
@@ -159,12 +161,12 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
 
           setIsProcessing(false);
           console.log('Calling onRecordingStop(false) due to transcript error');
-          onRecordingStop(false);
-          if (onTranscriptionError) {
-            onTranscriptionError(errorMessage);
-          }
+          void errorHandlers.current.onRecordingStop(false);
+          errorHandlers.current.onTranscriptionError?.(errorMessage);
         });
 
+        if (disposed) { transcriptErrorUnsubscribe(); return; }
+        unsubscribes.push(transcriptErrorUnsubscribe);
         // Transcription error listener - handles structured error objects with actionable flag
         const transcriptionErrorUnsubscribe = await listen<TranscriptionErrorPayload>('transcription-error', (event) => {
           console.log('transcription-error event received:', event);
@@ -178,7 +180,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
 
           if (event.payload.phase === 'active') {
             console.log('Calling onRecordingStop(false) due to active transcription error');
-            onRecordingStop(false);
+            void errorHandlers.current.onRecordingStop(false);
           }
 
           // For actionable errors (like model loading failures), the main page will handle showing the model selector
@@ -188,8 +190,8 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
         // Pause/Resume events are now handled by RecordingStateContext
         // No need for duplicate listeners here
 
-        unsubscribes = [transcriptErrorUnsubscribe, transcriptionErrorUnsubscribe];
-        if (disposed) unsubscribes.forEach(unsubscribe => unsubscribe());
+        if (disposed) { transcriptionErrorUnsubscribe(); return; }
+        unsubscribes.push(transcriptionErrorUnsubscribe);
         console.log('Recording event listeners set up successfully');
       } catch (error) {
         console.error('Failed to set up recording event listeners:', error);
@@ -206,7 +208,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
         }
       });
     };
-  }, [onRecordingStop, onTranscriptionError]);
+  }, []);
 
   const seconds = Math.floor(recordingState.activeDuration ?? recordingState.recordingDuration ?? 0);
   const [markCount, setMarkCount] = useState(0);

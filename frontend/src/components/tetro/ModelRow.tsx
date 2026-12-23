@@ -44,9 +44,9 @@ export function ModelRow({ name, note, sizeMb, sizeLabel, speed, accuracy, extra
       </div>
       <ModelSpecs sizeLabel={sizeLabel} speed={speed} accuracy={accuracy} languages={extra} />
       <div className="tetro-model-row-action">
-        {ready && !inUse && <button type="button" className="tetro-key" onClick={onUse}>Use</button>}
+        {ready && !inUse && <button type="button" className="tetro-key" onClick={onUse} aria-label={`Use ${name}`}>Use</button>}
         {ready && <button type="button" className="tetro-model-remove" onClick={onDelete} title={`Remove ${name} from this device`} aria-label={`Remove ${name}`}><Trash2 className="h-4 w-4" /></button>}
-        {state.kind === 'missing' && <button type="button" className="tetro-key" onClick={onDownload}>Download and use</button>}
+        {state.kind === 'missing' && <button type="button" className="tetro-key" onClick={onDownload} aria-label={`Download ${name} and use it`}>Download and use</button>}
         {state.kind === 'downloading' && <>
           <span className="tetro-model-progress" role="progressbar" aria-valuenow={Math.round(state.progress)} aria-valuemin={0} aria-valuemax={100} aria-label={`Downloading ${name}`}>
             <i style={{ width: `${Math.max(2, state.progress)}%` }} />
@@ -58,11 +58,11 @@ export function ModelRow({ name, note, sizeMb, sizeLabel, speed, accuracy, extra
         {state.kind === 'paused' && <>
           <span className="tetro-model-saved" title="Paused download saved on this device">{Math.round(state.downloadedMb)} MB</span>
           <button type="button" className="tetro-model-remove" onClick={onDelete} title={`Remove saved download for ${name}`} aria-label={`Remove ${name}`}><Trash2 className="h-4 w-4" /></button>
-          <button type="button" className="tetro-key" onClick={onDownload}>Resume</button>
+          <button type="button" className="tetro-key" onClick={onDownload} aria-label={`Resume ${name}`}>Resume</button>
         </>}
-        {state.kind === 'error' && <button type="button" className="tetro-key" onClick={onDownload} title={state.message}>Retry</button>}
+        {state.kind === 'error' && <button type="button" className="tetro-key" onClick={onDownload} title={state.message} aria-label={`Retry ${name}`}>Retry</button>}
         {state.kind === 'corrupted' && <>
-          <button type="button" className="tetro-key" onClick={onDownload}>Download again</button>
+          <button type="button" className="tetro-key" onClick={onDownload} aria-label={`Download again ${name}`}>Download again</button>
           <button type="button" className="tetro-model-remove" onClick={onDelete} title="Remove the damaged files" aria-label={`Remove ${name}`}><Trash2 className="h-4 w-4" /></button>
         </>}
       </div>

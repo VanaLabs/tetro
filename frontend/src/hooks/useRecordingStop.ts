@@ -1,3 +1,5 @@
+import { transcriptPosition } from '@/lib/transcript-position';
+import { useConfig } from '@/contexts/ConfigContext';
 import { savePendingMarks } from '@/lib/marks';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useCallback, useRef } from 'react';
@@ -53,6 +55,7 @@ export function useRecordingStop(
   } = recordingState;
 
   const {
+    transcriptContainerRef,
     transcriptsRef,
     flushBuffer,
     clearTranscripts,
@@ -69,8 +72,10 @@ export function useRecordingStop(
   } = useSidebar();
 
   const router = useRouter();
+  const { finishRecordingSummary } = useConfig();
 
   // Guard to prevent duplicate/concurrent stop calls (e.g., from UI and tray simultaneously)
+  const expectedLines = useRef<number | null>(null);
   const stopInProgressRef = useRef(false);
 
   // Promise to track recording-stopped event data (fixes race condition with recording-stop-complete)
@@ -87,11 +92,13 @@ export function useRecordingStop(
         unlistenFn = await listen<{
           message: string;
           folder_path?: string;
+          transcript_count?: number;
           meeting_name?: string;
         }>('recording-stopped', async (event) => {
           // Create promise that resolves when sessionStorage is set (prevents race condition)
           recordingStoppedDataRef.current = (async () => {
             const { folder_path, meeting_name } = event.payload;
+            expectedLines.current = event.payload.transcript_count ?? null;
 
             // Store folder_path and meeting_name for later use in handleRecordingStop
             if (folder_path) {
@@ -132,6 +139,8 @@ export function useRecordingStop(
       return;
     }
     stopInProgressRef.current = true;
+
+    const position = transcriptPosition(transcriptContainerRef.current?.querySelector('.tetro-transcript-scroll'));
 
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
@@ -206,36 +215,17 @@ export function useRecordingStop(
         throw new Error('Transcription has not finished yet. Your audio is kept. Keep Tetro open and try saving again.');
       }
 
-      if (!transcriptionComplete && elapsedTime >= MAX_WAIT_TIME) {
-        console.warn('⏰ Transcription wait timeout reached after', elapsedTime, 'ms');
-      } else {
-        console.log('✅ Transcription completed after', elapsedTime, 'ms');
-        // Wait longer for any late transcript segments (increased from 1s to 4s)
-        console.log('⏳ Waiting for late transcript segments...');
-        await new Promise(resolve => setTimeout(resolve, 4000));
-      }
-
-      // Final buffer flush: process ALL remaining transcripts regardless of timing
-      const flushStartTime = Date.now();
-      console.log('🔄 Final buffer flush: forcing processing of any remaining transcripts...', {
-        flush_started_at: new Date(flushStartTime).toISOString(),
-        time_since_stop: flushStartTime - stopStartTime,
-        current_transcript_count: transcriptsRef.current.length
-      });
-      setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Flushing transcript buffer...');
+      // The native stop event comes after the transcription worker and
+      // journal have drained. Only wait when the WebView is actually behind.
+      const expected = expectedLines.current;
+      expectedLines.current = null;
+      setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Finishing transcript…');
       flushBuffer();
-      const flushEndTime = Date.now();
-      console.log('✅ Final buffer flush completed', {
-        flush_duration: flushEndTime - flushStartTime,
-        total_time_since_stop: flushEndTime - stopStartTime,
-        final_transcript_count: transcriptsRef.current.length
-      });
-
-      // NOTE: Status remains PROCESSING_TRANSCRIPTS until we start saving
-
-      // Wait a bit more to ensure all transcript state updates have been processed
-      console.log('Waiting for transcript state updates to complete...');
-      await new Promise(resolve => setTimeout(resolve, 500));
+      const deadline = performance.now() + 4500;
+      while ((expected == null || transcriptsRef.current.length < expected) && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        flushBuffer();
+      }
 
       // Save to SQLite
       // NOTE: enabled to save COMPLETE transcripts after frontend receives all updates
@@ -245,7 +235,7 @@ export function useRecordingStop(
         setStatus(RecordingStatus.SAVING, 'Saving meeting to database...');
 
         // Get fresh transcript state (ALL transcripts including late ones)
-        const freshTranscripts = [...transcriptsRef.current];
+        let freshTranscripts = [...transcriptsRef.current];
 
         // Get folder_path and meeting_name from recording-stopped event
         const folderPath = sessionStorage.getItem('last_recording_folder_path');
@@ -260,6 +250,12 @@ export function useRecordingStop(
         });
 
         try {
+          if (expected != null && freshTranscripts.length < expected) {
+            if (!folderPath) throw new Error('Transcript still arriving. Keep Tetro open and retry saving.');
+            const lines = await invoke<(typeof freshTranscripts[number] & { display_time: string })[]>('recover_transcript_lines', { meetingFolder: folderPath });
+            if (lines.length < expected) throw new Error('The transcript is incomplete. Recovery files have been kept.');
+            freshTranscripts = lines.map(line => ({ ...line, timestamp: line.display_time }));
+          }
           const responseData = await storageService.saveMeeting(
             savedMeetingName || meetingTitle || 'New Meeting',  // PREFER savedMeetingName (backend source)
             freshTranscripts,
@@ -300,11 +296,16 @@ export function useRecordingStop(
           console.log('   Transcripts:', freshTranscripts.length);
           console.log('   folder_path:', folderPath);
 
-          // Mark meeting as saved in IndexedDB (for recovery system)
-          await markMeetingAsSaved();
 
           // Keep moments marked during the recording with the saved meeting.
           await savePendingMarks(meetingId);
+          // Leave recovery discoverable if the audio merge or verification failed.
+          try {
+            if (folderPath) await invoke('cleanup_checkpoints', { meetingFolder: folderPath });
+            await markMeetingAsSaved();
+          } catch {
+            toast.warning('Your transcript is saved. Recovery files were kept for another attempt.');
+          }
           await invoke('api_recording_saved');
           sessionStorage.removeItem('last_recording_folder_path');
           sessionStorage.removeItem('last_recording_meeting_name');
@@ -330,6 +331,7 @@ export function useRecordingStop(
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
 
+          finishRecordingSummary(meetingId, position && { ...position, meetingId, count: freshTranscripts.length });
           router.push(`/meeting-details?id=${meetingId}&source=recording`);
           clearTranscripts();
           setStatus(RecordingStatus.IDLE);
@@ -343,6 +345,7 @@ export function useRecordingStop(
           throw saveError;
         }
       } else {
+        finishRecordingSummary(null);
         // No save needed, go back to IDLE
         setStatus(RecordingStatus.IDLE);
       }
@@ -363,6 +366,7 @@ export function useRecordingStop(
     setIsRecording,
     setIsRecordingDisabled,
     setStatus,
+    transcriptContainerRef,
     transcriptsRef,
     flushBuffer,
     clearTranscripts,
@@ -374,6 +378,7 @@ export function useRecordingStop(
     meetings,
     setIsMeetingActive,
     router,
+    finishRecordingSummary,
   ]);
 
   // Expose handleRecordingStop function to window for Rust callbacks

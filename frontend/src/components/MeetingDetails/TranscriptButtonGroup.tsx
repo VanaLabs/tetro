@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Copy, FolderOpen, RefreshCw, Globe, Search } from 'lucide-react';
+import { recordingLanguageLabel } from '@/lib/recording-setup';
 import { LanguageSelection } from '@/components/LanguageSelection';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
@@ -14,6 +15,7 @@ import { MeetingVersions } from '@/components/tetro/MeetingVersions';
 
 interface TranscriptButtonGroupProps {
   transcriptCount: number;
+  retranscribing?: boolean;
   onCopyTranscript: () => void;
   onFindTranscript?: () => void;
   onOpenMeetingFolder: () => Promise<void>;
@@ -26,6 +28,7 @@ interface TranscriptButtonGroupProps {
 
 export function TranscriptButtonGroup({
   transcriptCount,
+  retranscribing,
   onCopyTranscript,
   onFindTranscript,
   onOpenMeetingFolder,
@@ -46,59 +49,27 @@ export function TranscriptButtonGroup({
     }
   }, [onRefetchTranscripts]);
 
+  const language = recordingLanguageLabel(transcriptModelConfig.provider, transcriptModelConfig.model, selectedLanguage);
   return (
-    <div className="flex items-center gap-2 min-w-0">
-      <ButtonGroup>
-        <Button variant="outline" size="sm" title="Transcription language" aria-label="Transcription language" onClick={() => setLanguageOpen(true)}><Globe /></Button>
-        {onFindTranscript && <Button variant="outline" size="sm" title="Find in transcript" aria-label="Find in transcript" onClick={onFindTranscript} disabled={transcriptCount === 0}><Search /><span className="hidden @[30rem]:inline">Find</span></Button>}
-        <Button
-          variant="outline"
-          size="sm"
-          className="px-2 @[30rem]:px-3"
-          onClick={() => {
-
-            onCopyTranscript();
-          }}
-          disabled={transcriptCount === 0}
-          title={transcriptCount === 0 ? 'No transcript to copy' : 'Copy transcript'}
-          aria-label="Copy transcript"
-        >
-          <Copy />
-          <span className="hidden @[30rem]:inline">Copy</span>
+    <div className="tetro-tool-rows">
+      <div className="tetro-pane-heading">
+        <h2>Transcript</h2>
+        {onFindTranscript && <Button variant="outline" size="sm" title="Find in transcript" aria-label="Find in transcript" onClick={onFindTranscript} disabled={!transcriptCount}><Search /></Button>}
+        <Button variant="outline" size="sm" title={transcriptCount ? 'Copy transcript' : 'No transcript to copy'} aria-label="Copy transcript" onClick={onCopyTranscript} disabled={!transcriptCount}><Copy /></Button>
+        <Button variant="outline" size="sm" title="Open recording folder" aria-label="Open recording folder" onClick={() => void onOpenMeetingFolder()}><FolderOpen /></Button>
+      </div>
+      <ButtonGroup aria-label="Transcript tools">
+        <Button variant="outline" size="sm" title={`Transcription language for new recordings: ${language}`}
+          aria-label="Transcription language" onClick={() => setLanguageOpen(true)}>
+          <Globe /><span className="tetro-language-label">{language === 'Detect automatically' ? 'Auto' : language}</span>
         </Button>
-
-        <Button
-          size="sm"
-          variant="outline"
-          className="px-2 @[30rem]:px-4"
-          onClick={() => {
-
-            onOpenMeetingFolder();
-          }}
-          title="Open recording folder"
-          aria-label="Open recording folder"
-        >
-          <FolderOpen className="@[30rem]:mr-2" size={18} />
-          <span className="hidden @[30rem]:inline">Folder</span>
-        </Button>
-
+        {extra}
         {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200 px-2 @[30rem]:px-4 dark:text-foreground"
-            onClick={() => {
-
-              setShowRetranscribeDialog(true);
-            }}
-            title="Transcribe the recording again with another language or model"
-            aria-label="Retranscribe"
-          >
-            <RefreshCw className="@[30rem]:mr-2" size={18} />
-            <span className="hidden @[30rem]:inline">Retranscribe</span>
+          <Button size="sm" variant="outline" disabled={retranscribing} onClick={() => setShowRetranscribeDialog(true)}
+            title="Transcribe the recording again with another language or model" aria-label="Retranscribe">
+            <RefreshCw /><span>Retranscribe</span>
           </Button>
         )}
-        {extra}
         {meetingId && <MeetingVersions meetingId={meetingId} kind="transcript" onRestored={onRefetchTranscripts} />}
       </ButtonGroup>
 

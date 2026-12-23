@@ -3,11 +3,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 
+import { findPattern } from '@/lib/find-pattern';
+export { findPattern };
+
 export type FindMatch = { segmentId: string; occurrence: number };
 export type FindState = { query: string; current: FindMatch | null };
-
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export const findPattern = (query: string) => query.trim() ? new RegExp(escape(query.trim()), 'giu') : null;
 
 /** Renders text with every match of `query` marked; the current occurrence gets `is-current`. */
 export function Highlighted({ text, query, current }: { text: string; query?: string; current?: number }) {
@@ -28,8 +28,11 @@ export function Highlighted({ text, query, current }: { text: string; query?: st
 /** ⌘F find state for a list of transcript lines. */
 export function useTranscriptFind(segments: { id: string; text: string }[], enabled = true) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQueryState] = useState('');
   const [index, setIndex] = useState(0);
+  // Set by focus(): the match to start on, and a note shown in the find bar. Cleared by typing, stepping or closing.
+  const [preferred, setPreferred] = useState<FindMatch | null>(null);
+  const [note, setNote] = useState('');
 
   const matches = useMemo<FindMatch[]>(() => {
     const pattern = findPattern(query);
@@ -39,6 +42,13 @@ export function useTranscriptFind(segments: { id: string; text: string }[], enab
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => { if (index >= matches.length) setIndex(0); }, [matches.length, index]);
+  // Matches grow when the whole transcript finishes loading; keep pointing at the chosen line.
+  const preferredIndex = useMemo(() => {
+    if (!preferred) return -1;
+    const exact = matches.findIndex(m => m.segmentId === preferred.segmentId && m.occurrence === preferred.occurrence);
+    return exact >= 0 ? exact : matches.findIndex(m => m.segmentId === preferred.segmentId);
+  }, [matches, preferred]);
+  useEffect(() => { if (preferredIndex >= 0) setIndex(preferredIndex); }, [preferredIndex, query]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -49,10 +59,16 @@ export function useTranscriptFind(segments: { id: string; text: string }[], enab
     return () => window.removeEventListener('keydown', onKey);
   }, [enabled]);
 
-  const step = useCallback((by: number) => setIndex(i => matches.length ? (i + by + matches.length) % matches.length : 0), [matches.length]);
-  const close = useCallback(() => { setOpen(false); setQuery(''); }, []);
-  const state: FindState = { query: open ? query : '', current: open ? matches[index] ?? null : null };
-  return { open, setOpen, query, setQuery, matches, index, step, close, state };
+  const step = useCallback((by: number) => { setPreferred(null); setIndex(i => matches.length ? (i + by + matches.length) % matches.length : 0); }, [matches.length]);
+  const close = useCallback(() => { setOpen(false); setQueryState(''); setPreferred(null); setNote(''); }, []);
+  const setQuery = useCallback((next: string) => { setPreferred(null); setNote(''); setQueryState(next); }, []);
+  /** Opens find on `text`, starting at that line's `occurrence`-th match (the line's first if it has fewer). */
+  const focus = useCallback((text: string, segmentId: string, withNote = '', occurrence = 0) => { setOpen(true); setQueryState(text); setPreferred({ segmentId, occurrence }); setNote(withNote); }, []);
+  // While the chosen line is not among the matches yet (whole transcript still loading), don't jump elsewhere.
+  const waiting = !!preferred && preferredIndex < 0;
+  const shownIndex = preferredIndex >= 0 ? preferredIndex : index;
+  const state: FindState = { query: open ? query : '', current: open && !waiting ? matches[shownIndex] ?? null : null };
+  return { open, setOpen, query, setQuery, focus, note, matches, index: shownIndex, step, close, state };
 }
 
 export function FindBar({ find, partial, loading, error }: { find: ReturnType<typeof useTranscriptFind>; partial?: boolean; loading?: boolean; error?: string }) {
@@ -64,6 +80,7 @@ export function FindBar({ find, partial, loading, error }: { find: ReturnType<ty
     <input ref={input} autoFocus value={find.query} onChange={e => find.setQuery(e.target.value)} placeholder="Find in transcript" aria-label="Find in transcript"
       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); find.step(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') find.close(); }} />
     <span className="tetro-find-count" aria-live="polite">{loading ? 'Searching all lines…' : error ? 'Search incomplete' : find.query.trim() ? (count ? `${find.index + 1} of ${count}` : 'No matches') : ''}{partial && find.query.trim() ? ' · loaded lines' : ''}</span>
+    {find.note && <span className="tetro-find-note">{find.note}</span>}
     <button className="tetro-icon" onClick={() => find.step(-1)} disabled={!count} aria-label="Previous match" title="Previous (⇧↩)"><ChevronUp /></button>
     <button className="tetro-icon" onClick={() => find.step(1)} disabled={!count} aria-label="Next match" title="Next (↩)"><ChevronDown /></button>
     <button className="tetro-icon" onClick={find.close} aria-label="Close find" title="Close (Esc)"><X /></button>

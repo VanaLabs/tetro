@@ -25,6 +25,7 @@ pub struct ContinuousVadProcessor {
     buffer: Vec<f32>,
     speech_segments: VecDeque<SpeechSegment>,
     current_speech: Vec<f32>,
+    pending_cut: Option<SpeechSegment>,
     in_speech: bool,
     processed_samples: usize,
     speech_start_sample: usize,
@@ -79,6 +80,7 @@ impl ContinuousVadProcessor {
             buffer: Vec::with_capacity(vad_chunk_size * 2),
             speech_segments: VecDeque::new(),
             current_speech: Vec::new(),
+            pending_cut: None,
             in_speech: false,
             processed_samples: 0,
             speech_start_sample: 0,
@@ -90,28 +92,38 @@ impl ContinuousVadProcessor {
     /// Process incoming audio samples and return any complete speech segments
     /// Handles resampling from input sample rate to 16kHz for VAD processing
     pub fn process_audio(&mut self, samples: &[f32]) -> Result<Vec<SpeechSegment>> {
-        // Resample to 16kHz if needed
-        let resampled_audio = if self.sample_rate == 16000 {
-            samples.to_vec()
+        let resampled;
+        let mut input = if self.sample_rate == VAD_SAMPLE_RATE {
+            samples
         } else {
-            self.resample_to_16k(samples)?
+            resampled = self.resample_to_16k(samples)?;
+            &resampled
         };
 
-        self.buffer.extend_from_slice(&resampled_audio);
-        let mut completed_segments = Vec::new();
-
-        // Process complete 30ms chunks (480 samples at 16kHz)
-        while self.buffer.len() >= self.chunk_size {
-            let chunk: Vec<f32> = self.buffer.drain(..self.chunk_size).collect();
-            self.process_chunk(&chunk)?;
-
-            // Extract any completed speech segments
-            while let Some(segment) = self.speech_segments.pop_front() {
-                completed_segments.push(segment);
+        // Finish the one frame that may straddle calls. Moving the buffer out
+        // lets process_chunk borrow the session without copying the frame.
+        if !self.buffer.is_empty() {
+            let needed = self.chunk_size - self.buffer.len();
+            if input.len() < needed {
+                self.buffer.extend_from_slice(input);
+                return Ok(Vec::new());
             }
+            let mut frame = std::mem::take(&mut self.buffer);
+            frame.extend_from_slice(&input[..needed]);
+            self.process_chunk(&frame)?;
+            frame.clear();
+            self.buffer = frame;
+            input = &input[needed..];
         }
 
-        Ok(completed_segments)
+        // Read complete frames in place. Draining a Vec from the front used to
+        // move the entire remaining recording for every 30 ms of audio.
+        let frames = input.chunks_exact(self.chunk_size);
+        self.buffer.extend_from_slice(frames.remainder());
+        for frame in frames {
+            self.process_chunk(frame)?;
+        }
+        Ok(self.speech_segments.drain(..).collect())
     }
 
     /// Improved resampling from input sample rate to 16kHz with anti-aliasing
@@ -187,6 +199,8 @@ impl ContinuousVadProcessor {
             self.process_chunk(&padded_chunk)?;
         }
 
+        self.finish_cut(real_end_sample);
+
         // Force end any ongoing speech
         if self.in_speech && !self.current_speech.is_empty() {
             let real_sample_count = real_end_sample
@@ -237,15 +251,24 @@ impl ContinuousVadProcessor {
         Ok(completed_segments)
     }
 
-    fn process_chunk(&mut self, chunk: &[f32]) -> Result<()> {
-        // Track accumulated speech buffer size to detect memory issues
-        let current_speech_size = self.current_speech.len();
-        if current_speech_size > 1_000_000 {
-            // More than ~62 seconds of accumulated speech at 16kHz
-            warn!("VAD: Accumulated speech buffer is large: {} samples ({:.1}s) - possible memory issue",
-                  current_speech_size, current_speech_size as f64 / 16000.0);
+    // Silero keeps a private speech start in its state machine as well as
+    // a public offset. take_until during speech invalidates the private one.
+    // Keep the cut pending until we know the exact start of the next pre-roll.
+    fn finish_cut(&mut self, end_sample: usize) {
+        if let Some(mut cut) = self.pending_cut.take() {
+            let start = (cut.start_timestamp_ms * 16.0).round() as usize;
+            cut.samples.truncate(end_sample.saturating_sub(start));
+            cut.end_timestamp_ms = (start + cut.samples.len()) as f64 / 16.0;
+            if !cut.samples.is_empty() {
+                self.speech_segments.push_back(cut);
+            }
         }
+    }
 
+    fn process_chunk(&mut self, chunk: &[f32]) -> Result<()> {
+        if let Some(cut) = &mut self.pending_cut {
+            cut.samples.extend_from_slice(chunk);
+        }
         let transitions = self.session.process(chunk)
             .map_err(|e| anyhow!("VAD processing failed: {}", e))?;
 
@@ -274,6 +297,7 @@ impl ContinuousVadProcessor {
                     // surfaced once per recording, on the final segment — which landed at
                     // ~2x the file duration and sorted to the end of the transcript.
                     self.speech_start_sample = timestamp_ms * VAD_SAMPLE_RATE as usize / 1000;
+                    self.finish_cut(self.speech_start_sample);
                     self.current_speech.clear();
                 }
                 VadTransition::SpeechEnd { start_timestamp_ms, end_timestamp_ms, samples } => {
@@ -316,6 +340,42 @@ impl ContinuousVadProcessor {
         }
 
         self.processed_samples += chunk.len();
+        // Silero retains even quiet frames until explicitly trimmed. Keep its
+        // absolute clock and pre-roll intact across long pauses and monologues.
+        if self
+            .pending_cut
+            .as_ref()
+            .is_some_and(|s| self.processed_samples >= s.end_timestamp_ms as usize * 16 + 12000)
+        {
+            self.finish_cut(self.processed_samples);
+        }
+        let span = self
+            .processed_samples
+            .saturating_sub(self.speech_start_sample);
+        // Prefer a natural pause in the last three seconds before the cap.
+        if self.in_speech
+            && span >= 21 * 16000
+            && (self.session.current_silence_samples() >= 1600 || span >= 24 * 16000)
+        {
+            self.pending_cut = Some(SpeechSegment {
+                samples: self.session.get_current_speech().to_vec(),
+                start_timestamp_ms: self.speech_start_sample as f64 / 16.0,
+                end_timestamp_ms: self.processed_samples as f64 / 16.0,
+                confidence: 0.9,
+            });
+            self.session.reset();
+            self.session.trim_start_silence();
+            self.in_speech = false;
+            self.last_logged_state = false;
+            self.current_speech.clear();
+        } else if !self.in_speech
+            && self.processed_samples >= 32000
+            && self.processed_samples % 32000 < chunk.len()
+        {
+            // SpeechStart is delayed by 250ms. Retain its pre-roll as well.
+            let end = Duration::from_millis((self.processed_samples / 16 - 1000) as u64);
+            self.session.take_until(end);
+        }
         Ok(())
     }
 }
@@ -483,6 +543,23 @@ mod tests {
     }
 
     #[test]
+    fn pending_split_preserves_short_tail_and_excludes_next_pre_roll() {
+        for end in [23980usize, 24200, 23730] {
+            let mut vad = ContinuousVadProcessor::new(16000, 500).unwrap();
+            vad.pending_cut = Some(SpeechSegment {
+                samples: vec![0.5; 24300 * 16],
+                start_timestamp_ms: 0.0,
+                end_timestamp_ms: 24000.0,
+                confidence: 0.9,
+            });
+            vad.finish_cut(end * 16);
+            let cut = vad.speech_segments.pop_front().unwrap();
+            assert_eq!(cut.end_timestamp_ms, end as f64);
+            assert_eq!(cut.samples.len(), end * 16);
+        }
+    }
+
+    #[test]
     fn test_vad_chunked_vs_single_processing() {
         // Generate 60 seconds of audio with speech patterns at 16kHz
         let audio = generate_test_audio_with_speech(60.0, 16000);
@@ -564,6 +641,39 @@ mod tests {
         assert!(result.is_err(), "Expected cancellation error");
         let err_msg = result.unwrap_err().to_string();
         assert!(err_msg.contains("cancelled"), "Error should mention cancellation: {}", err_msg);
+    }
+
+    #[test]
+    fn split_and_whole_inputs_match_frame_by_frame_including_the_final_tail() {
+        let mut samples = generate_test_audio_with_speech(5.0, 16000);
+        samples.extend_from_slice(&[0.1; 17]);
+        let mut reference = ContinuousVadProcessor::new(16000, 400).unwrap();
+        let mut expected = Vec::new();
+        let frames = samples.chunks_exact(reference.chunk_size);
+        reference.buffer.extend_from_slice(frames.remainder());
+        for frame in frames {
+            reference.process_chunk(frame).unwrap();
+            expected.extend(reference.speech_segments.drain(..));
+        }
+        expected.extend(reference.flush().unwrap());
+
+        for size in [479, 481, samples.len()] {
+            let mut processor = ContinuousVadProcessor::new(16000, 400).unwrap();
+            let mut actual = Vec::new();
+            for part in samples.chunks(size) {
+                actual.extend(processor.process_audio(part).unwrap());
+                assert!(processor.buffer.len() < processor.chunk_size);
+            }
+            assert_eq!(processor.processed_samples + processor.buffer.len(), samples.len());
+            assert_eq!(processor.buffer, samples[processor.processed_samples..]);
+            actual.extend(processor.flush().unwrap());
+            assert_eq!(actual.len(), expected.len());
+            for (left, right) in actual.iter().zip(&expected) {
+                assert_eq!(left.start_timestamp_ms, right.start_timestamp_ms);
+                assert_eq!(left.end_timestamp_ms, right.end_timestamp_ms);
+                assert_eq!(left.samples, right.samples);
+            }
+        }
     }
 
     #[test]

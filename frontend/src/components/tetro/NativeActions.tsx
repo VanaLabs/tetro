@@ -23,7 +23,19 @@ export function NativeActions() {
       if (action === 'import') return openImportDialog();
       if (action === 'help') return router.push('/help');
       if (action === 'settings' || action === 'shortcuts') {
-        if (action === 'shortcuts') { sessionStorage.setItem('tetro.settingsTab', 'recording'); window.dispatchEvent(new CustomEvent('tetro:settings-tab', { detail: 'recording' })); }
+        if (action === 'shortcuts') {
+          const controls = document.getElementById('tetro-shortcuts');
+          if (controls?.clientHeight) {
+            controls.scrollIntoView({ block: 'center' });
+            return;
+          }
+          sessionStorage.setItem('tetro.showShortcuts', '1');
+          if (pathname === '/settings') {
+            window.dispatchEvent(new CustomEvent('tetro:settings-tab', { detail: 'recording' }));
+            return;
+          }
+          sessionStorage.setItem('tetro.settingsTab', 'recording');
+        }
         return router.push('/settings');
       }
       if (action === 'new') { if (isRecording) toast('Your current recording is still running'); return router.push('/'); }

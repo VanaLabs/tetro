@@ -21,8 +21,8 @@ export function SummaryModelSettings({ onOpenModels, onOpenExternalModels }: { o
 
       <SettingGroup title="Summaries">
         <AutomaticNamesSetting />
-        <SettingRow label="Summarize automatically" hint="Start the summary as soon as a recording stops.">
-          <Switch checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} aria-label="Summarize automatically" />
+        <SettingRow label="Summarize automatically" htmlFor="auto-summary-default" hint="Set the default for new recordings. You can change it for one meeting on the recording screen.">
+          <Switch id="auto-summary-default" checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} aria-label="Summarize automatically" />
         </SettingRow>
         <SummaryLanguageSettings />
       </SettingGroup>

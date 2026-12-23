@@ -5,7 +5,7 @@ import type { SummaryProcessResponse } from '../../src/types';
 
 const originalCore = { ...await import('@tauri-apps/api/core') };
 const originalEvents = { ...await import('@tauri-apps/api/event') };
-mock.module('@tauri-apps/api/event', () => ({ ...originalEvents, listen: async () => () => {} }));
+mock.module('@tauri-apps/api/event', () => ({ ...originalEvents, emit: async () => {}, listen: async () => () => {} }));
 const originalWindow = globalThis.window;
 globalThis.window = new EventTarget() as unknown as Window & typeof globalThis;
 const originalPreferences = { ...await import('../../src/lib/summary-language-preferences') };
@@ -23,12 +23,18 @@ afterAll(() => {
 });
 
 let selectedMeeting = 'meeting-a';
+let source = '';
+let autoSummaryMeetingId: string | null = null;
+let configured = true;
+let recommendedReady = false;
+const setModelConfig = mock(() => {});
+const consumeAutoSummary = mock((id: string) => { if (id === autoSummaryMeetingId) autoSummaryMeetingId = null; });
 mock.module('next/navigation', () => ({
   usePathname: () => '/meeting-details', useRouter: () => ({}),
-  useSearchParams: () => new URLSearchParams({ id: selectedMeeting }),
+  useSearchParams: () => new URLSearchParams({ id: selectedMeeting, source }),
 }));
 mock.module('../../src/contexts/RecordingStateContext', () => ({ useRecordingState: () => ({ isRecording: false }) }));
-mock.module('../../src/contexts/ConfigContext', () => ({ useConfig: () => ({ isAutoSummary: false }) }));
+mock.module('../../src/contexts/ConfigContext', () => ({ useConfig: () => ({ autoSummaryMeetingId, consumeAutoSummary, setModelConfig }) }));
 const notify = mock(() => {});
 mock.module('sonner', () => ({ toast: { info: notify, error: notify, success: notify, warning: notify } }));
 mock.module('../../src/lib/summary-language-preferences', () => ({
@@ -44,6 +50,10 @@ const transcriptPage = {
 };
 let savedSummary: SummaryProcessResponse;
 const invoke = mock(async (command: string, args?: Record<string, unknown>): Promise<unknown> => {
+  if (command === 'api_get_model_config') return configured ? { provider: 'builtin-ai', model: 'chosen' } : null;
+  if (command === 'builtin_ai_is_model_ready') return recommendedReady;
+  if (command === 'api_save_model_config') return true;
+  if (command === 'get_ollama_models') return [];
   if (command === 'api_get_meetings') return [];
   if (command === 'api_get_summary') return { ...savedSummary, meeting_id: args!.meetingId };
   if (command === 'api_get_meeting_metadata') return readMetadata(args!.meetingId as string);
@@ -82,6 +92,7 @@ const realSetInterval = globalThis.setInterval;
 const realClearInterval = globalThis.clearInterval;
 beforeEach(() => {
   selectedMeeting = 'meeting-a';
+  source = ''; autoSummaryMeetingId = null; configured = true; recommendedReady = false; setModelConfig.mockClear(); consumeAutoSummary.mockClear();
   readMetadata = async id => metadata(id);
   readTranscripts = async () => transcriptPage;
   savedSummary = { meeting_id: selectedMeeting, status: 'pending', start: 'attempt-a', end: null, data: null, error: null, meetingName: 'Meeting A' };
@@ -118,6 +129,46 @@ function deferMetadata() {
 }
 
 describe('meeting route transcript refresh', () => {
+  test('only the recording that requested a summary can start one', async () => {
+    savedSummary = { ...savedSummary, status: 'idle', start: null };
+    source = 'recording';
+    await show();
+    expect(renderer!.root.findByType(SummaryView).props.shouldAutoGenerate).toBe(false);
+    autoSummaryMeetingId = 'other';
+    await show();
+    expect(renderer!.root.findByType(SummaryView).props.shouldAutoGenerate).toBe(false);
+    autoSummaryMeetingId = selectedMeeting;
+    source = '';
+    await show();
+    expect(renderer!.root.findByType(SummaryView).props.shouldAutoGenerate).toBe(false);
+    source = 'recording';
+    await show();
+    expect(renderer!.root.findByType(SummaryView).props.shouldAutoGenerate).toBe(true);
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'api_save_model_config')).toHaveLength(0);
+  });
+
+  test('the first requested summary receives its newly saved model before generation', async () => {
+    savedSummary = { ...savedSummary, status: 'idle', start: null };
+    configured = false;
+    recommendedReady = true;
+    source = 'recording';
+    autoSummaryMeetingId = selectedMeeting;
+    await show();
+    expect(setModelConfig).toHaveBeenCalledWith(expect.objectContaining({ provider: 'builtin-ai', model: 'qwen3.5:2b' }));
+    expect(renderer!.root.findByType(SummaryView).props.shouldAutoGenerate).toBe(true);
+  });
+
+  test('missing summary model explains how to proceed and clears the one-time request', async () => {
+    savedSummary = { ...savedSummary, status: 'idle', start: null };
+    configured = false;
+    source = 'recording';
+    autoSummaryMeetingId = selectedMeeting;
+    await show();
+    expect(renderer!.root.findByType(SummaryView).props.shouldAutoGenerate).toBe(false);
+    expect(consumeAutoSummary).toHaveBeenCalledWith(selectedMeeting);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('summary model in Settings'));
+  });
+
   test('navigation waits for the new meeting first transcript page before mounting its view', async () => {
     await show();
     await complete('Summary A', 'attempt-a');

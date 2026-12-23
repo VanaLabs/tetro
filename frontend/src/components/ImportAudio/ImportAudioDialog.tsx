@@ -1,4 +1,5 @@
 'use client';
+import { TranscriptionSignal } from '@/components/tetro/TranscriptionSignal';
 import { LanguageChooser } from '@/components/tetro/LanguageChooser';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
@@ -37,6 +38,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { useImportAudio, ImportResult } from '@/hooks/useImportAudio';
 import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
+import { batchLanguage, COHERE_MODEL, cohereLanguage, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 
@@ -170,13 +172,9 @@ export function ImportAudioDialog({
     const name = selectedModelKey.slice(colonIndex + 1);
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
-  const isParakeetModel = selectedModel?.provider === 'parakeet';
-
-  useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
-      setSelectedLang('auto');
-    }
-  }, [isParakeetModel, selectedLang]);
+  const isCohere = selectedModel?.name === COHERE_MODEL;
+  const automaticOnly = selectedModel?.provider === 'parakeet' && !isCohere;
+  const languages = isCohere ? languagesForTranscriptionProvider(LANGUAGES, 'parakeet', COHERE_MODEL) : LANGUAGES;
 
   const handleSelectFile = async () => {
     const info = await selectFile();
@@ -191,7 +189,7 @@ export function ImportAudioDialog({
     await startImport(
       fileInfo.path,
       title || fileInfo.filename,
-      isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang,
+      batchLanguage(selectedModel, selectedLang),
       selectedModel?.name || null,
       selectedModel?.provider || null,
       titleModifiedByUser
@@ -236,10 +234,7 @@ export function ImportAudioDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {isProcessing ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-                Importing Audio...
-              </>
+              'Importing audio'
             ) : error ? (
               <>
                 <AlertCircle className="h-5 w-5 text-red-600" />
@@ -257,9 +252,9 @@ export function ImportAudioDialog({
               </>
             )}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className={isProcessing ? 'truncate' : undefined}>
             {isProcessing
-              ? progress?.message || 'Processing audio...'
+              ? fileInfo?.filename || 'Preparing audio…'
               : error
               ? 'An error occurred during import'
               : 'Import an audio file to create a new meeting with transcripts'}
@@ -279,7 +274,7 @@ export function ImportAudioDialog({
                       <div className="flex items-center gap-4 text-sm text-gray-500 mt-1">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5" />
-                          {formatDuration(fileInfo.duration_seconds)}
+                          {fileInfo.duration_seconds > 0 ? formatDuration(fileInfo.duration_seconds) : 'Duration available after import'}
                         </span>
                         <span className="flex items-center gap-1">
                           <HardDrive className="h-3.5 w-3.5" />
@@ -345,13 +340,13 @@ export function ImportAudioDialog({
                   {showAdvanced && (
                     <div className="p-3 pt-0 space-y-4 border-t">
                       {/* Language selector */}
-                      {!isParakeetModel ? (
+                      {!automaticOnly ? (
                         <div className="space-y-2">
                           <div className="flex items-center gap-2">
                             <Globe className="h-4 w-4 text-muted-foreground" />
                             <span className="text-sm font-medium">Spoken language</span>
                           </div>
-                          <LanguageChooser options={LANGUAGES.map(l => ({ code: l.code, label: l.name }))} value={selectedLang} onChange={setSelectedLang} />
+                          <LanguageChooser options={languages.map(l => ({ code: l.code, label: l.name }))} value={isCohere ? cohereLanguage(selectedLang) : selectedLang} onChange={setSelectedLang} />
                         </div>
                       ) : (
                         <div className="space-y-2">
@@ -402,20 +397,15 @@ export function ImportAudioDialog({
 
           {/* Progress display */}
           {isProcessing && progress && (
-            <div className="space-y-2">
-              <div className="relative">
-                <div className="w-full bg-gray-200 rounded-full h-3">
-                  <div
-                    className="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-out"
-                    style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
-                  />
-                </div>
-                <div className="flex justify-between text-xs text-gray-600 mt-1">
-                  <span>{({ copying: 'Copying your file', decoding: 'Reading the audio', vad: 'Finding speech', transcribing: 'Writing the transcript', saving: 'Saving the meeting' } as Record<string, string>)[progress.stage] || 'Preparing your recording'}</span>
-                  <span>{Math.round(progress.progress_percentage)}%</span>
-                </div>
+            <div className="tetro-import-processing">
+              <TranscriptionSignal />
+              {!progress.stage.endsWith('-stream') && <div className="tetro-progress" role="progressbar" aria-label="Import progress" aria-valuenow={progress.progress_percentage}>
+                <i style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }} />
+              </div>}
+              <div className="flex justify-between gap-2 mt-2 text-sm">
+                <span role="status">{progress.message}</span>
+                {!progress.stage.endsWith('-stream') && <span>{Math.round(progress.progress_percentage)}%</span>}
               </div>
-              <p className="text-sm text-muted-foreground text-center">{progress.message}</p>
             </div>
           )}
 

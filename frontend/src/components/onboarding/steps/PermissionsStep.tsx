@@ -16,6 +16,7 @@ export function PermissionsStep() {
   const mounted = useRef(true);
   const sound = useRef<HTMLAudioElement | null>(null);
   const [audioMessage, setAudioMessage] = useState('');
+  const [finishing, setFinishing] = useState(false);
   const [audioAttempted, setAudioAttempted] = useState(false);
 
   // Reading status never requests access. Refresh microphone after System Settings;
@@ -77,7 +78,7 @@ export function PermissionsStep() {
     busy.current = true;
     setPending('systemAudio');
     setAudioAttempted(true);
-    setAudioMessage('Allow access when macOS asks. Tetro checks audio automatically with a quiet sound; nothing is saved.');
+    setAudioMessage('Allow access when macOS asks. Tetro checks audio automatically with a quiet sound. Nothing is saved.');
     // Discard any stale UI flag. Only actual captured audio proves access.
     setPermissionStatus('systemAudio', 'not_determined');
     // Start playback inside the Enable click's user gesture (required by WebKit).
@@ -121,11 +122,13 @@ export function PermissionsStep() {
   const handleFinish = async () => {
     if (busy.current) return;
     busy.current = true;
+    setFinishing(true);
     try {
       await completeOnboarding();
       window.location.reload();
-    } catch {
-      toast.error('Could not finish setup', { description: 'Please try again.' });
+    } catch (error) {
+      setFinishing(false);
+      toast.error('Could not finish setup', { description: error instanceof Error ? error.message : 'Please try again.' });
     } finally { busy.current = false; }
   };
 
@@ -140,51 +143,42 @@ export function PermissionsStep() {
   return (
     <OnboardingContainer
       title="Recording permissions"
-      description="Allow microphone and computer audio access to record meetings. You can do this later."
+      description={allPermissionsGranted ? "Both audio sources are ready. You can change them in Settings." : "Enable both to record a full conversation, or set them up later in Settings."}
       step={3}
       totalSteps={3}
-      navigationDisabled={pending !== null}
-      footer={<div className="flex flex-col gap-3">
-        <Button onClick={handleFinish} disabled={!allPermissionsGranted || pending !== null} className="w-full h-11 tetro-key tetro-key-amber">
+      navigationDisabled={pending !== null || finishing}
+      footer={<>
+        {!allPermissionsGranted && <button onClick={handleSkip} disabled={pending !== null || finishing} className="tetro-key">
+          I&apos;ll do this later
+        </button>}
+        <Button onClick={handleFinish} disabled={!allPermissionsGranted || pending !== null || finishing} className="tetro-key tetro-key-amber">
           Finish Setup
         </Button>
-        <button onClick={handleSkip} disabled={pending !== null} className="text-sm text-neutral-500 hover:text-neutral-700 transition-colors disabled:opacity-50">
-          I&apos;ll do this later
-        </button>
-        {!allPermissionsGranted && <p className="text-xs text-center text-muted-foreground">
-          Recording won&apos;t work without permissions. You can grant them later in settings.
-        </p>}
-      </div>}
+      </>}
     >
-      <div className="max-w-lg mx-auto space-y-6">
-        <div className="space-y-4">
-          <PermissionRow
-            icon={<Mic className="w-5 h-5" />}
-            title="Microphone"
-            description="Required to capture your voice during meetings"
-            status={permissions.microphone}
-            isPending={pending === 'microphone'}
-            disabled={pending !== null}
-            onAction={handleMicrophoneAction}
-          />
-          <PermissionRow
-            icon={<Volume2 className="w-5 h-5" />}
-            title="System Audio"
-            description="Required to capture other people’s voices and computer audio."
-            status={permissions.systemAudio}
-            isPending={pending === 'systemAudio'}
-            disabled={pending !== null}
-            actionLabel={audioAttempted ? 'Try again' : 'Enable'}
-            onAction={handleSystemAudioAction}
-          />
-          {audioMessage && <div className="space-y-3">
-            <p role="status" className="text-sm text-neutral-700">{audioMessage}</p>
-            <div className="flex flex-wrap gap-3">
-              {pending === null && <Button variant="outline" onClick={() => openSettings('system_audio')}>Open System Settings</Button>}
-            </div>
-          </div>}
-        </div>
-      </div>
+      <PermissionRow
+        icon={<Mic className="w-5 h-5" />}
+        title="Microphone"
+        description="Record your voice during meetings."
+        status={permissions.microphone}
+        isPending={pending === 'microphone'}
+        disabled={pending !== null || finishing}
+        onAction={handleMicrophoneAction}
+      />
+      <PermissionRow
+        icon={<Volume2 className="w-5 h-5" />}
+        title="System Audio"
+        description="Record other voices on a call and sound from your apps."
+        status={permissions.systemAudio}
+        isPending={pending === 'systemAudio'}
+        disabled={pending !== null || finishing}
+        actionLabel={audioAttempted ? 'Try again' : 'Enable'}
+        onAction={handleSystemAudioAction}
+      />
+      {audioMessage && <div className="mx-6 flex items-center gap-3 border-t py-3 text-sm">
+        <p role="status">{audioMessage}</p>
+        {pending === null && <Button className="tetro-key shrink-0" onClick={() => openSettings('system_audio')}>Open System Settings</Button>}
+      </div>}
     </OnboardingContainer>
   );
 }

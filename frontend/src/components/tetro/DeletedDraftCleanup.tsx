@@ -29,7 +29,7 @@ export function DeletedDraftCleanup() {
             localStorage.removeItem(`tetro.summaryDraft.${row.meeting_id}`);
             localStorage.removeItem(`tetro.instructions.${row.meeting_id}`);
           }
-          await invoke('api_ack_local_cleanup', { id: row.id });
+          await invoke('api_ack_local_cleanup', { id: row.id }).catch(() => { /* Retry only this receipt next time. */ });
         }
       } catch { /* Retry when returning to the app; receipt survives restarts. */ }
       finally { busy = false; if (rerun) { rerun = false; void clean(); } }

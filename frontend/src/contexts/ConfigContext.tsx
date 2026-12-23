@@ -7,6 +7,7 @@ import { configService, ModelConfig } from '@/services/configService';
 import { invoke } from '@tauri-apps/api/core';
 
 import { BetaFeatures, BetaFeatureKey, loadBetaFeatures, saveBetaFeatures } from '@/types/betaFeatures';
+import { useRecordingSummary } from '@/hooks/useRecordingSummary';
 import { persistLanguagePreference } from '@/lib/transcription-language-routing';
 
 export interface OllamaModel {
@@ -43,7 +44,7 @@ export interface NotificationSettings {
   };
 }
 
-interface ConfigContextType {
+interface ConfigContextType extends ReturnType<typeof useRecordingSummary> {
   // Model configuration
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
@@ -73,10 +74,6 @@ interface ConfigContextType {
   models: OllamaModel[];
   modelOptions: Record<ModelConfig['provider'], string[]>;
   error: string;
-
-  // Summary configuration
-  isAutoSummary: boolean;
-  toggleIsAutoSummary: (checked: boolean) => void;
 
   // Provider connection status
   providerApiKeys: {
@@ -156,14 +153,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     return true;
   });
 
-  // Summary configs
-  const [isAutoSummary, setisAutoSummary] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('isAutoSummary');
-      return saved !== null ? saved === 'true' : false
-    }
-    return false;
-  });
+  const recordingSummary = useRecordingSummary();
 
   // Beta features state (localStorage)
   const [betaFeatures, setBetaFeatures] = useState<BetaFeatures>(() => {
@@ -352,9 +342,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     };
 
     let cleanup: (() => void) | undefined;
-    setupListener().then(fn => cleanup = fn);
+    let disposed = false;
+    setupListener().then(fn => { if (disposed) fn(); else cleanup = fn; });
 
     return () => {
+      disposed = true;
       cleanup?.();
     };
   }, []);
@@ -398,13 +390,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     // Trigger a custom event to notify other components
     window.dispatchEvent(new CustomEvent('confidenceIndicatorChanged', { detail: checked }));
   }, []);
-
-  const toggleIsAutoSummary = useCallback((checked: boolean) => {
-    setisAutoSummary(checked);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('isAutoSummary', checked.toString());
-    }
-  }, [])
 
   // Toggle beta feature with localStorage persistence
   const toggleBetaFeature = useCallback((featureKey: BetaFeatureKey, enabled: boolean) => {
@@ -507,8 +492,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     modelConfig,
     setModelConfig,
     isModelConfigLoading,
-    isAutoSummary,
-    toggleIsAutoSummary,
+    ...recordingSummary,
     providerApiKeys,
     updateProviderApiKey,
     transcriptModelConfig,
@@ -532,8 +516,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   }), [
     modelConfig,
     isModelConfigLoading,
-    isAutoSummary,
-    toggleIsAutoSummary,
+    recordingSummary,
     providerApiKeys,
     updateProviderApiKey,
     transcriptModelConfig,

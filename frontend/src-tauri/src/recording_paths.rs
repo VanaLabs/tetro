@@ -27,7 +27,9 @@ pub fn folder(folder: &Path) -> Result<PathBuf, String> {
 
 pub fn child(folder: &Path, name: &str) -> Result<PathBuf, String> {
     let path = folder.join(name);
-    if Path::new(name).components().count()!=1 { return Err("Invalid recording file name".into()); }
+    if Path::new(name).file_name() != Some(std::ffi::OsStr::new(name)) {
+        return Err("Invalid recording file name".into());
+    }
     match path.symlink_metadata() {
         Ok(meta) if meta.file_type().is_symlink() => Err("Recording files cannot be symbolic links".into()),
         Ok(_) => Ok(path),
@@ -60,6 +62,15 @@ mod tests {
             assert!(child(&good,"audio.mp4").is_err());
         }
     }
+    #[test]
+    fn child_accepts_only_a_single_normal_filename() {
+        let root = tempfile::tempdir().unwrap();
+        for invalid in ["", ".", "..", "/", "nested/file", "./file", "file/"] {
+            assert!(child(root.path(), invalid).is_err());
+        }
+        assert!(child(root.path(), "audio.mp4").is_ok());
+    }
+
     #[test]
     fn concat_names_do_not_inject_directives() {
         assert_eq!(concat_entry(Path::new("/a/b'c.mp4")).unwrap(),"file '/a/b'\\''c.mp4'\n");

@@ -12,8 +12,8 @@ export function SettingRow({ label, hint, children, htmlFor }: { label: ReactNod
 }
 
 /** A titled group of setting rows. */
-export function SettingGroup({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="tetro-setting-group">
+export function SettingGroup({ title, children, id }: { id?: string; title: string; children: ReactNode }) {
+  return <section id={id} className="tetro-setting-group">
     <h3>{title}</h3>
     <div className="tetro-setting-rows">{children}</div>
   </section>;

@@ -29,12 +29,14 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
   // Step 2: Choose starter models. Step 3: macOS recording permissions.
 
   if (isMac === null) return null;
+  // A saved permissions step only exists on macOS.
+  const step = isMac ? currentStep : Math.min(currentStep, 2);
 
   return (
-    <div className="onboarding-flow">
-      {currentStep === 1 && <WelcomeStep totalSteps={isMac ? 3 : 2} />}
-      {currentStep === 2 && <DownloadProgressStep isMac={isMac} />}
-      {currentStep === 3 && isMac && <PermissionsStep />}
+    <div className="tetro-shell onboarding-flow">
+      {step === 1 && <WelcomeStep totalSteps={isMac ? 3 : 2} />}
+      {step === 2 && <DownloadProgressStep isMac={isMac} />}
+      {step === 3 && isMac && <PermissionsStep />}
     </div>
   );
 }

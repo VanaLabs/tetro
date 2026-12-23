@@ -2,7 +2,7 @@
 
 import type { ModelConfig } from '@/components/ModelSettingsModal';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
-import { Sparkles, Square, Loader2, MoreHorizontal, Save, FileText, Languages, SlidersHorizontal, History, MessageSquarePlus, Copy, FileDown, X } from 'lucide-react';
+import { Share, Sparkles, Square, Loader2, MoreHorizontal, Save, FileText, Languages, SlidersHorizontal, History, MessageSquarePlus, Copy, FileDown, X } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ModelPicker } from '@/components/tetro/ModelPicker';
 import { MeetingVersions } from '@/components/tetro/MeetingVersions';
@@ -53,10 +53,6 @@ export function SummaryGeneratorButtonGroup({ hasModel, setModelConfig, onGenera
   const generating = ['processing', 'summarizing', 'regenerating'].includes(summaryStatus);
   return <div className="tetro-notes-toolbar" data-editing={isDirty || isSaving || undefined}>
     {isDirty && !generating && <span className="tetro-notes-edit-label" role="status">Unsaved edits</span>}
-    {!isDirty && hasTranscripts && (generating ? <button className="tetro-key tetro-danger" onClick={onStopGeneration} aria-label="Stop summarizing"><Square size={14} fill="currentColor" />Stop</button>
-      : <button className={`tetro-key ${hasSummary ? 'tetro-key-amber' : ''} tetro-notes-primary`} disabled={isModelConfigLoading || isSaving || languageSaving} title={hasModel ? `Summary language: ${languageLabel}` : 'Choose a summary model'} onClick={() => { if (hasModel) void onGenerateSummary(customPrompt); else onChooseModel(); }}>
-        {isModelConfigLoading || languageSaving ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}{languageSaving ? 'Saving language…' : isModelConfigLoading ? 'Loading…' : !hasModel ? 'Choose summary model' : summaryStatus === 'error' ? 'Try again' : hasSummary ? 'Write again' : 'Write summary'}
-      </button>)}
     {!isDirty && hasTranscripts && availableTemplates.length > 0 && <Select value={selectedTemplate} disabled={generating} onValueChange={value => { const t = availableTemplates.find(item => item.id === value); if (t) onTemplateSelect(t.id, t.name); }}>
       <SelectTrigger className="tetro-template-select" aria-label="Summary template" title="Summary template"><FileText size={14} aria-hidden="true" /><SelectValue placeholder="Choose template" /></SelectTrigger>
       <SelectContent className="tetro-template-options" position="popper" align="start">
@@ -64,6 +60,10 @@ export function SummaryGeneratorButtonGroup({ hasModel, setModelConfig, onGenera
         {availableTemplates.some(t => !isEverydayTemplate(t.id)) && <SelectGroup><SelectLabel>More templates</SelectLabel>{availableTemplates.filter(t => !isEverydayTemplate(t.id)).map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectGroup>}
       </SelectContent>
     </Select>}
+    {!isDirty && hasTranscripts && (generating ? <button className="tetro-key tetro-danger" onClick={onStopGeneration} aria-label="Stop summarizing"><Square size={14} fill="currentColor" />Stop</button>
+      : <button className={`tetro-key ${hasSummary ? 'tetro-key-amber' : ''} tetro-notes-primary`} disabled={isModelConfigLoading || isSaving || languageSaving} title={hasModel ? `Summary language: ${languageLabel}` : 'Choose a summary model'} onClick={() => { if (hasModel) void onGenerateSummary(customPrompt); else onChooseModel(); }}>
+        {isModelConfigLoading || languageSaving ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}{languageSaving ? 'Saving language…' : isModelConfigLoading ? 'Loading…' : !hasModel ? 'Choose summary model' : summaryStatus === 'error' ? 'Try again' : hasSummary ? 'Write again' : 'Write summary'}
+      </button>)}
     {!isDirty && (hasTranscripts || hasSummary) && <>
       <span className="tetro-notes-wide">{languageSlot}</span>
       <span className="tetro-notes-wide"><ModelPicker purpose="notes" compact disabled={generating} onSaved={setModelConfig} /></span>
@@ -71,8 +71,8 @@ export function SummaryGeneratorButtonGroup({ hasModel, setModelConfig, onGenera
     {(isDirty || isSaving) && !generating && <button className="tetro-key tetro-save-notes" disabled={isSaving} onClick={() => void onSave()} aria-label="Save summary">{isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{isSaving ? 'Saving…' : 'Save edits'}</button>}
     {isDirty && !generating && <button className="tetro-key tetro-cancel-notes" disabled={isSaving} onClick={onCancelEdits}><X size={14} />Cancel edits</button>}
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild><button ref={moreButton} className="tetro-key tetro-notes-more" aria-label="More summary actions">More<MoreHorizontal size={14} /></button></DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onCloseAutoFocus={event => { if (modelOpen || versionsOpen || instructionsOpen) event.preventDefault(); }}>
+      <DropdownMenuTrigger asChild><button ref={moreButton} className="tetro-key tetro-notes-more" aria-label="More summary actions"><span>More</span><MoreHorizontal size={14} /></button></DropdownMenuTrigger>
+      <DropdownMenuContent className="tetro-summary-menu" collisionPadding={8} align="end" onCloseAutoFocus={event => { if (modelOpen || versionsOpen || instructionsOpen) event.preventDefault(); }}>
         <DropdownMenuItem disabled={generating} onSelect={() => onOpenLanguage?.(moreButton.current)}><Languages className="mr-2 h-4 w-4" />Summary language · {languageLabel}</DropdownMenuItem>
         <DropdownMenuItem disabled={generating} onSelect={() => setModelOpen(true)}><SlidersHorizontal className="mr-2 h-4 w-4" />Summary model</DropdownMenuItem>
         {onPromptChange && <DropdownMenuItem disabled={generating} onSelect={() => setInstructionsOpen(true)}><MessageSquarePlus className="mr-2 h-4 w-4" />Instructions{customPrompt.trim() ? ' · set' : ''}</DropdownMenuItem>}
@@ -80,11 +80,8 @@ export function SummaryGeneratorButtonGroup({ hasModel, setModelConfig, onGenera
         {hasSummary && <>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => void onCopy()}><Copy className="mr-2 h-4 w-4" />Copy summary</DropdownMenuItem>
-          <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(false, 'pdf')}><FileDown className="mr-2 h-4 w-4" />Save as PDF</DropdownMenuItem>
-          <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(true, 'pdf')}>PDF with transcript</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(false)}>Export as Markdown</DropdownMenuItem>
-          <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(true)}>Markdown with transcript</DropdownMenuItem>
+          <ExportItems isExporting={isExporting} onExport={onExport} />
         </>}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -92,4 +89,27 @@ export function SummaryGeneratorButtonGroup({ hasModel, setModelConfig, onGenera
     <MeetingVersions meetingId={meetingId} kind="summary" canRestore={!isDirty && !isSaving} open={versionsOpen} onOpenChange={setVersionsOpen} returnFocus={returnFocus} hideTrigger />
     {onPromptChange && <NotesInstructions value={customPrompt} onChange={onPromptChange} onApply={v => void onGenerateSummary(v)} hasNotes={hasSummary} disabled={isModelConfigLoading || languageSaving} open={instructionsOpen} onOpenChange={setInstructionsOpen} returnFocus={returnFocus} hideTrigger />}
   </div>;
+}
+
+type ExportProps = Pick<SummaryGeneratorButtonGroupProps, 'onExport' | 'isExporting'>;
+
+function ExportItems({ isExporting, onExport }: ExportProps) {
+  return <>
+    <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(false, 'pdf')}><FileDown className="mr-2 h-4 w-4" />Save as PDF</DropdownMenuItem>
+    <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(true, 'pdf')}><FileDown className="mr-2 h-4 w-4" />PDF with transcript</DropdownMenuItem>
+    <DropdownMenuSeparator />
+    <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(false)}><FileText className="mr-2 h-4 w-4" />Export as Markdown</DropdownMenuItem>
+    <DropdownMenuItem disabled={isExporting} onSelect={() => void onExport(true)}><FileText className="mr-2 h-4 w-4" />Markdown with transcript</DropdownMenuItem>
+  </>;
+}
+
+export function SummaryExport(props: ExportProps) {
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild>
+      <button className="tetro-key" aria-label="Export summary" title="Export summary" disabled={props.isExporting}><Share /></button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent className="tetro-summary-menu" align="end" collisionPadding={8}>
+      <ExportItems {...props} />
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }

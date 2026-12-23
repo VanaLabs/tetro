@@ -28,7 +28,7 @@ export function TranscriptionSettings({ onOpenModels }: { onOpenModels: () => vo
     <SettingGroup title="Model"><SettingRow label="Transcription model" hint="Turns speech into text on this device.">
       <ModelPicker purpose="transcription" onGetMore={onOpenModels} />
     </SettingRow></SettingGroup>
-    <SettingGroup title="Transcript display"><SettingRow label="Show confidence indicators" hint="Colored dots show which words may need a closer look."><Switch checked={showConfidenceIndicator} onCheckedChange={toggleConfidenceIndicator} aria-label="Show confidence indicators" /></SettingRow></SettingGroup>
+    <SettingGroup title="Transcript display"><SettingRow label="Show confidence indicators" hint="A dot beside a timestamp flags a line with lower confidence. Hover over the time for details."><Switch checked={showConfidenceIndicator} onCheckedChange={toggleConfidenceIndicator} aria-label="Show confidence indicators" /></SettingRow></SettingGroup>
     <VocabularyEditor />
   </div>;
 }
@@ -81,7 +81,7 @@ export function ModelsSettings({ section, onSectionChange, browseSummaryOnOpen =
   const recommendedParakeet = speechProvider === 'parakeet' ? speechRecommendation : '';
   const recommendedWhisper = speechProvider === 'localWhisper' ? 'small' : '';
   const matchesParakeet = (model: string) => speechCoverage === 'all'
-    || (speechCoverage === 'multilingual' && model === 'stt-parakeet-multilingual')
+    || (speechCoverage === 'multilingual' && (model === 'stt-parakeet-multilingual' || model === 'stt-cohere-nano-multilingual'))
     || (speechCoverage === 'armenian' && model === 'stt-fastconformer-armenian')
     || (speechCoverage === 'english' && model === 'stt-parakeet-english');
   const matchesWhisper = (model: string) => speechCoverage === 'all'
@@ -104,7 +104,7 @@ export function ModelsSettings({ section, onSectionChange, browseSummaryOnOpen =
       <p>Turn recorded speech into text on this device. Sizes are downloads; speed and accuracy vary with your computer, language and audio quality.</p>
       <SettingGroup title="Current model"><SettingRow label="Transcription model"><ModelPicker purpose="transcription" onGetMore={() => setBrowseTranscription(true)} /></SettingRow></SettingGroup>
       <div className="tetro-model-browse-filters">
-        <label>Model family <select value={speechFamily} onChange={event => { const next = event.target.value as typeof speechFamily; setSpeechFamily(next); if (next === 'whisper' && speechCoverage === 'english') setSpeechCoverage('all'); }}><option value="all">All families</option><option value="parakeet">Parakeet and FastConformer</option><option value="whisper">Whisper</option></select></label>
+        <label>Model family <select value={speechFamily} onChange={event => { const next = event.target.value as typeof speechFamily; setSpeechFamily(next); if (next === 'whisper' && speechCoverage === 'english') setSpeechCoverage('all'); }}><option value="all">All families</option><option value="parakeet">Parakeet, FastConformer and Cohere</option><option value="whisper">Whisper</option></select></label>
         <label>Language focus <select value={speechCoverage} onChange={event => { const next = event.target.value as typeof speechCoverage; setSpeechCoverage(next); if (next === 'english' && speechFamily === 'whisper') setSpeechFamily('all'); }}><option value="all">All languages</option><option value="multilingual">Multilingual</option><option value="armenian">Armenian focused</option><option value="english">English only</option></select></label>
       </div>
       <SettingGroup title="Installed on this device">{transcriptionRows('installed')}</SettingGroup>

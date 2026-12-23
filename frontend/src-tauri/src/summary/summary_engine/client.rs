@@ -154,6 +154,14 @@ pub async fn generate_with_builtin(
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<String> {
     let _slot = generation_slot(cancellation_token).await?;
+    // Yield between local summary requests. Do not evict a running request
+    // or make the recorder wait for generation to finish.
+    while crate::audio::recording_commands::is_recording().await {
+        if cancellation_token.is_some_and(CancellationToken::is_cancelled) {
+            return Err(anyhow!("Generation cancelled while waiting for recording"));
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
     // Check cancellation at start
     if let Some(token) = cancellation_token {
         if token.is_cancelled() {
@@ -170,7 +178,8 @@ pub async fn generate_with_builtin(
 
     // Resolve model path with caching (avoids repeated filesystem I/O)
     let model_path = get_cached_model_path(app_data_dir, model_name)?;
-    crate::model_integrity::summary(&model_path)?;
+    let verify_path = model_path.clone();
+    tokio::task::spawn_blocking(move || crate::model_integrity::summary(&verify_path)).await??;
 
     // Apply model-specific chat template
     let formatted_prompt =

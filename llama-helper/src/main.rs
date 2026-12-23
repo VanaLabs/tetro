@@ -364,6 +364,13 @@ impl ModelState {
             })
             .unwrap_or(2);
 
+        let tokens_list = model
+            .str_to_token(&prompt, AddBos::Always)
+            .with_context(|| "failed to tokenize prompt")?;
+
+        eprintln!("📝 Tokenized prompt: {} tokens", tokens_list.len());
+
+        let max_tokens = generation_budget(tokens_list.len(), self.context_size, max_tokens)?;
         let ctx_params = LlamaContextParams::default()
             .with_n_ctx(Some(
                 NonZeroU32::new(self.context_size).context("Invalid ctx size")?,
@@ -376,15 +383,7 @@ impl ModelState {
             .new_context(&self.backend, ctx_params)
             .context("unable to create the llama_context")?;
 
-        let tokens_list = model
-            .str_to_token(&prompt, AddBos::Always)
-            .with_context(|| "failed to tokenize prompt")?;
-
-        eprintln!("📝 Tokenized prompt: {} tokens", tokens_list.len());
-
-        // Use context size for batch capacity to handle long prompts
-        let batch_size = self.context_size as usize;
-        let mut batch = LlamaBatch::new(batch_size, 1);
+        let mut batch = LlamaBatch::new(tokens_list.len(), 1);
 
         let last_index: i32 = (tokens_list.len() - 1) as i32;
         for (i, token) in (0_i32..).zip(tokens_list.into_iter()) {
@@ -478,7 +477,9 @@ impl ModelState {
             }
             .context("Failed to convert token to bytes")?;
 
-            let mut token_text = String::with_capacity(32);
+            // A single token can contain more than 32 bytes or complete a
+            // multi-byte character begun by the previous token.
+            let mut token_text = String::with_capacity(output_bytes.len() + 4);
             let _ = decoder.decode_to_string(&output_bytes, &mut token_text, false);
             output.push_str(&token_text);
 
@@ -747,4 +748,18 @@ mod tests {
         assert_eq!(sampling.penalty_last_n, 256);
         assert!(sampling.uses_penalties());
     }
+}
+
+fn generation_budget(prompt: usize, context: u32, requested: i32) -> Result<i32> {
+    anyhow::ensure!(prompt > 0 && requested > 0, "Empty prompt or generation budget");
+    anyhow::ensure!(prompt < context as usize, "Prompt exceeds the model context window");
+    Ok(requested.min((context as usize - prompt).min(i32::MAX as usize) as i32))
+}
+
+#[test]
+fn bounds_generation_to_remaining_context() {
+    assert_eq!(generation_budget(12, 16, 9).unwrap(), 4);
+    assert_eq!(generation_budget(4, 16, 2).unwrap(), 2);
+    assert!(generation_budget(16, 16, 1).is_err());
+    assert!(generation_budget(0, 16, 1).is_err());
 }

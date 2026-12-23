@@ -11,6 +11,25 @@ export const ARMENIAN_PARAKEET_SIZE_MB = 137;
 export const whisperSupportsArmenian = (name: string) => isArmenianWhisperModel(name)
   || /^(tiny|base|small|medium|large-v[123])(?:-turbo)?(?:-q\d_\d)?$/.test(name);
 
+// Cohere shares the Parakeet runtime but accepts explicit language prompts.
+// These are the codes in the pinned Transcribe 2 Nano prompt table.
+export const COHERE_MODEL = 'stt-cohere-nano-multilingual';
+const cohereLanguages = new Set([
+  'auto', 'ar', 'de', 'el', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'vi', 'zh',
+]);
+
+export function cohereLanguage(code: string) {
+  return cohereLanguages.has(code) ? code : 'auto';
+}
+
+export function batchLanguage(model: { provider: string; name: string } | undefined, code: string) {
+  if (model?.provider === 'parakeet') {
+    if (model.name !== COHERE_MODEL) return null;
+    code = cohereLanguage(code);
+  }
+  return code === 'auto' ? null : code;
+}
+
 const PARAKEET_VISIBLE_LANGUAGE_CODES = new Set([
   'auto',
   'auto-translate',
@@ -92,12 +111,14 @@ export function resolveTranscriptionRoute(languageCode: string): TranscriptionRo
 export function languagesForTranscriptionProvider<T extends { code: string }>(
   languages: readonly T[],
   provider: string,
+  model?: string,
 ): T[] {
   if (provider !== 'parakeet') {
     return [...languages];
   }
 
-  return languages.filter((language) => PARAKEET_VISIBLE_LANGUAGE_CODES.has(language.code));
+  const codes = model === COHERE_MODEL ? cohereLanguages : PARAKEET_VISIBLE_LANGUAGE_CODES;
+  return languages.filter(language => codes.has(language.code));
 }
 
 export function isPrimaryLanguageSelectionAvailable(provider: string): boolean {
@@ -113,6 +134,11 @@ export async function applyTranscriptionLanguageSelection({
   saveTranscriptConfig,
   saveLanguage,
 }: ApplyLanguageSelectionOptions): Promise<ApplyLanguageSelectionResult> {
+  if (currentConfig.provider === 'parakeet' && currentConfig.model === COHERE_MODEL) {
+    if (!cohereLanguages.has(languageCode)) throw new Error('Choose a different model for this language.');
+    await saveLanguage(languageCode);
+    return { status: 'applied', config: currentConfig };
+  }
   let route: TranscriptionRoute = languageCode === 'auto' && currentConfig.provider === 'parakeet'
     ? { kind: 'switch', provider: 'parakeet', model: DEFAULT_PARAKEET_MODEL, requiresParakeetModel: false }
     : resolveTranscriptionRoute(languageCode);

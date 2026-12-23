@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { TEXT_UPDATED } from '@/lib/meeting-edits';
+import { setPlaybackAvailable } from '@/lib/playback-availability';
 import { Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
 
 type Playback = { available: boolean; time: number; playing: boolean; seek: (seconds: number, play?: boolean) => void };
@@ -10,7 +11,7 @@ const PlaybackContext = createContext<Playback>({ available: false, time: 0, pla
 export const usePlayback = () => useContext(PlaybackContext);
 
 const SPEEDS = [1, 1.25, 1.5, 2];
-const clock = (s: number) => {
+export const playbackTime = (s: number) => {
   if (!Number.isFinite(s)) return '--:--';
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
   return `${h ? `${h}:` : ''}${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
@@ -25,6 +26,7 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [failed, setFailed] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [audioError, setAudioError] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -34,11 +36,12 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
   }, [meetingId]);
 
   useEffect(() => {
-    setSrc(null); setFailed(false); setTime(0); setPlaying(false); setAudioError('');
+    setSrc(null); setFailed(false); setChecked(false); setTime(0); setDuration(0); setPlaying(false); setAudioError('');
     if (!meetingId) return;
     let cancelled = false;
     invoke<string | null>('api_meeting_audio_path', { meetingId })
       .then(path => { if (!cancelled && path) setSrc(convertFileSrc(path)); })
+      .finally(() => { if (!cancelled) setChecked(true); })
       .catch(() => { if (!cancelled) setAudioError('Couldn’t open the recording. Your transcript and summary are still available.'); });
     return () => { cancelled = true; };
   }, [meetingId, retry]);
@@ -54,6 +57,8 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
   const toggle = () => { const el = audio.current; if (!el) return; if (el.paused) void el.play().catch(() => {}); else el.pause(); };
   const changeSpeed = () => { const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; setSpeed(next); if (audio.current) audio.current.playbackRate = next; };
   const available = !!src && !failed;
+  // Lets the summary hide Listen for meetings without a playable recording.
+  useEffect(() => { if (meetingId) setPlaybackAvailable(meetingId, checked ? available : null); }, [meetingId, checked, available]);
   const value = useMemo(() => ({ available, time, playing, seek }), [available, time, playing, seek]);
 
   return <PlaybackContext.Provider value={value}>
@@ -62,18 +67,18 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
     {src && !failed && <div className="tetro-player" role="group" aria-label="Recording playback">
       <audio ref={audio} src={src} preload="metadata"
         onTimeUpdate={e => setTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={e => setDuration(e.currentTarget.duration)}
+        onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = speed; }}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
         onError={() => { setFailed(true); setAudioError('This audio file couldn’t be played. It may have been moved or deleted.'); }} />
-      <button className="tetro-player-btn" onClick={() => seek(time - 10, playing)} aria-label="Back 10 seconds" title="Back 10 seconds"><RotateCcw /></button>
+      <button className="tetro-player-btn" onClick={() => seek(time - 10, playing)} aria-label="Back 10 seconds" title="Back 10 seconds"><RotateCcw /><span aria-hidden="true">10</span></button>
       <button className="tetro-player-btn is-main" onClick={toggle} aria-label={playing ? 'Pause' : 'Play recording'} title={playing ? 'Pause' : 'Play recording'}>{playing ? <Pause /> : <Play />}</button>
-      <button className="tetro-player-btn" onClick={() => seek(time + 10, playing)} aria-label="Forward 10 seconds" title="Forward 10 seconds"><RotateCw /></button>
-      <time>{clock(time)}</time>
+      <button className="tetro-player-btn" onClick={() => seek(time + 10, playing)} aria-label="Forward 10 seconds" title="Forward 10 seconds"><RotateCw /><span aria-hidden="true">10</span></button>
+      <time>{playbackTime(time)}</time>
       <input type="range" className="tetro-player-track" min={0} max={duration || 0} step={0.1} value={Math.min(time, duration || 0)}
         onChange={e => seek(Number(e.target.value), playing)} aria-label="Playback position"
         style={{ ['--p' as string]: duration ? `${(time / duration) * 100}%` : '0%' }} />
-      <time>{clock(duration)}</time>
-      <button className="tetro-player-speed" onClick={changeSpeed} aria-label={`Playback speed ${speed}×`} title="Playback speed">{speed}×</button>
+      <time>{playbackTime(Math.round(duration))}</time>
+      <button className="tetro-player-speed" onClick={changeSpeed} aria-label={`Playback speed ${speed}×`} title="Playback speed"><span key={speed}>{speed}×</span></button>
     </div>}
   </PlaybackContext.Provider>;
 }

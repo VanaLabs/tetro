@@ -21,7 +21,18 @@ export default function MainContent({ children }: { children: React.ReactNode })
   const title = pathname === '/help' ? 'Tetro guide' : pathname === '/trash' ? 'Trash' : pathname === '/settings' ? 'Settings' : pathname === '/templates' ? 'Templates' : pathname === '/action-items' ? 'Action items' : pathname === '/' ? (isRecording ? 'Current recording' : 'New recording') : selected?.title || currentMeeting?.title || 'Meeting';
   return <main className="tetro-main">
     <button className={`tetro-edge-toggle ${isCollapsed ? 'is-collapsed' : ''}`} onClick={toggleCollapse} aria-label={toggleLabel} aria-expanded={!isCollapsed} title={`${toggleLabel} (⌘\\)`}>{isCollapsed ? <ChevronRight /> : <ChevronLeft />}</button>
-    <header className="tetro-header"><h1 title={title}>{title}</h1>{selected?.created_at && pathname === '/meeting-details' && <time>{new Date(selected.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</time>}<span className="tetro-header-spacer" /><div id="tetro-header-slot" className="tetro-header-slot" />{isRecording && <Link href="/" className="tetro-recording-status">{isPaused ? 'Paused' : 'Recording'}</Link>}</header>
+    <header className="tetro-header">
+      <div className="tetro-heading">
+        <h1 title={title}>{title}</h1>
+        {selected?.created_at && pathname === '/meeting-details' && <time dateTime={selected.created_at}>
+          {new Date(selected.created_at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+        </time>}
+      </div>
+      <span className="tetro-header-spacer" />
+      <div id="tetro-header-slot" className="tetro-header-slot" />
+      <div id="tetro-meeting-actions" className="tetro-header-slot" />
+      {isRecording && <Link href="/" className="tetro-recording-status">{isPaused ? 'Paused' : 'Recording'}</Link>}
+    </header>
     <div className={`tetro-content ${pathname === '/help' ? 'tetro-content--help' : ''}`}>{children}</div>
   </main>;
 }

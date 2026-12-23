@@ -19,6 +19,7 @@
 
 pub mod parakeet_engine;
 pub mod model;
+pub mod cohere_model;
 pub mod commands;
 
 pub use parakeet_engine::{ParakeetEngine, ParakeetEngineError, QuantizationType, ModelInfo, ModelStatus, DownloadProgress};

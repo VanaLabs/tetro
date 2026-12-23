@@ -36,6 +36,7 @@ pub fn encode_single_audio(
     let mut command = Command::new(ffmpeg_path);
     command
         .args([
+            "-nostdin", "-n", "-loglevel", "error",
             "-f",
             "f32le",
             "-ar",
@@ -54,10 +55,10 @@ pub fn encode_single_audio(
             "+faststart", // Optimize for web streaming
             "-f",
             "mp4",
-            output_path.to_str().unwrap(),
         ])
+        .arg(output_path)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped());
 
     // Hide console window on Windows to prevent CMD popup during recording
@@ -70,23 +71,27 @@ pub fn encode_single_audio(
 
     debug!("FFmpeg command: {:?}", command);
 
-    #[allow(clippy::zombie_processes)]
-    let mut ffmpeg = command.spawn().expect("Failed to spawn FFmpeg process");
-    debug!("FFmpeg process spawned");
-    let mut stdin = ffmpeg.stdin.take().expect("Failed to open stdin");
-
-    stdin.write_all(data)?;
-
-    debug!("Dropping stdin");
-    drop(stdin);
-    debug!("Waiting for FFmpeg process to exit");
-    let output = ffmpeg.wait_with_output().unwrap();
+    let mut ffmpeg = command.spawn()?;
+    // Drain diagnostics while feeding PCM. Always close stdin and reap the
+    // child, including on a broken pipe or failure to start the writer.
+    let mut stdin = ffmpeg.stdin.take();
+    let (written, output) = std::thread::scope(|scope| {
+        let writer = std::thread::Builder::new().spawn_scoped(scope, move || {
+            let mut pipe = stdin.take().ok_or_else(|| anyhow::anyhow!("FFmpeg stdin unavailable"))?;
+            pipe.write_all(data)?;
+            Ok::<_, anyhow::Error>(())
+        });
+        let output = wait_bounded(ffmpeg, 60);
+        let written = writer.map_err(anyhow::Error::from).and_then(|task| {
+            task.join().map_err(|_| anyhow::anyhow!("FFmpeg input writer failed"))?
+        });
+        (written, output)
+    });
+    let output = output?;
     let status = output.status;
-    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     debug!("FFmpeg process exited with status: {}", status);
-    debug!("FFmpeg stdout: {}", stdout);
     debug!("FFmpeg stderr: {}", stderr);
 
     if !status.success() {
@@ -98,5 +103,35 @@ pub fn encode_single_audio(
         ));
     }
 
-    Ok(())
+    written
+}
+
+/// Drain stderr concurrently, bound the captured diagnostic and always reap
+/// the child. Killing a stalled encoder also unblocks the PCM pipe writer.
+pub(super) fn wait_bounded(mut process:std::process::Child,seconds:u64)->std::io::Result<std::process::Output>{
+    use std::{io::{Read,Error,ErrorKind},time::{Instant,Duration}};
+    let reader=process.stderr.take().map(|mut pipe|std::thread::spawn(move||{
+        let mut bytes=Vec::new();
+        let _=(&mut pipe).take(8192).read_to_end(&mut bytes);
+        let _=std::io::copy(&mut pipe,&mut std::io::sink());
+        bytes
+    }));
+    let deadline=Instant::now()+Duration::from_secs(seconds);
+    let status=loop{
+        match process.try_wait(){
+            Ok(Some(status))=>break Ok(status),
+            Ok(None) if Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(10)),
+            result=>{
+                let _=process.kill();
+                let _=process.wait();
+                break Err(result.err().unwrap_or_else(||Error::new(ErrorKind::TimedOut,"Audio processing timed out")));
+            }
+        }
+    };
+    let stderr = reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    Ok(std::process::Output {
+        status: status?,
+        stdout: Vec::new(),
+        stderr,
+    })
 }

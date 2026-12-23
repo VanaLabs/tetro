@@ -27,6 +27,8 @@ const TranscriptContext = createContext<TranscriptContextType | undefined>(undef
 export function TranscriptProvider({ children }: { children: ReactNode }) {
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
   const [meetingTitle, setMeetingTitle] = useState('New recording');
+  const liveMeeting = useRef<string | null>(null);
+  const resetBuffer = useRef<(() => void) | null>(null);
   const [currentMeetingId, setCurrentMeetingId] = useState<string | null>(null);
 
   // Recording state context - provides backend-synced state
@@ -98,6 +100,8 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
           try {
             // Generate unique meeting ID
             const meetingId = `meeting-${Date.now()}`;
+            resetBuffer.current?.();
+            liveMeeting.current = meetingId;
             setCurrentMeetingId(meetingId);
 
             // Store in sessionStorage as fallback for markMeetingAsSaved
@@ -149,9 +153,9 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         // Listen for recording-stopped event
         unlistenRecordingStopped = await recordingService.onRecordingStopped(async (payload) => {
           try {
-            if (currentMeetingId) {
+            if (liveMeeting.current) {
               // Update folder path in IndexedDB
-              const metadata = await indexedDBService.getMeetingMetadata(currentMeetingId);
+              const metadata = await indexedDBService.getMeetingMetadata(liveMeeting.current);
 
               if (metadata && payload.folder_path) {
                 metadata.folderPath = payload.folder_path;
@@ -181,7 +185,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         console.log('🧹 Recording stopped listener cleaned up');
       }
     };
-  }, [currentMeetingId]);
+  }, []);
 
   // Main transcript buffering logic with sequence_id ordering
   useEffect(() => {
@@ -251,6 +255,15 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
 
       if (allNewTranscripts.length > 0) {
         setTranscripts(prev => {
+          // Ordered live updates need only an append. Use the full merge
+          // below for replays, corrections and out-of-order batches.
+          const next = allNewTranscripts[0];
+          const last = prev[prev.length - 1];
+          if (allNewTranscripts.length === 1 && next.sequence_id !== undefined &&
+              (!last || (last.sequence_id !== undefined && next.sequence_id > last.sequence_id &&
+                (next.chunk_start_time ?? 0) >= (last.chunk_start_time ?? 0)))) {
+            return [...prev, next];
+          }
           // Create a set of existing sequence_ids for deduplication
           const existingSequenceIds = new Set(prev.map(t => t.sequence_id).filter(id => id !== undefined));
 
@@ -287,6 +300,12 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
     };
 
     // Assign final flush function to ref for external access
+    resetBuffer.current = () => {
+      if (processingTimer) clearTimeout(processingTimer);
+      transcriptBuffer.clear();
+      lastProcessedSequence = 0;
+      transcriptCounter = 0;
+    };
     finalFlushRef.current = () => processBufferedTranscripts(true);
 
     const setupListener = async () => {
@@ -328,8 +347,8 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
           console.log(`✅ MAIN LISTENER: Buffered transcript with sequence_id ${update.sequence_id}. Buffer size: ${transcriptBuffer.size}, Last processed: ${lastProcessedSequence}`);
 
           // Save to IndexedDB (non-blocking)
-          if (currentMeetingId) {
-            indexedDBService.saveTranscript(currentMeetingId, update)
+          if (liveMeeting.current) {
+            indexedDBService.saveTranscript(liveMeeting.current, update)
               .catch(err => console.warn('IndexedDB save failed:', err));
           }
 
@@ -364,7 +383,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         console.log('🧹 CLEANUP: MAIN transcript listener cleaned up');
       }
     };
-  }, [currentMeetingId]); // Add currentMeetingId dependency
+  }, []);
 
   // Sync transcript history and meeting name from backend on reload
   // This fixes the issue where reloading during active recording causes state desync
@@ -509,6 +528,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
       await indexedDBService.markMeetingSaved(meetingId);
 
       // Clear both sources
+      liveMeeting.current = null;
       setCurrentMeetingId(null);
       sessionStorage.removeItem('indexeddb_current_meeting_id');
     } catch (error) {

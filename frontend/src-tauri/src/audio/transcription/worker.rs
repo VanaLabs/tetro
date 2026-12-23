@@ -5,6 +5,7 @@
 use super::engine::TranscriptionEngine;
 use super::provider::TranscriptionError;
 use crate::audio::AudioChunk;
+use super::backlog::Pending;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -47,13 +48,14 @@ pub struct TranscriptUpdate {
 // NOTE: get_transcript_history and get_recording_meeting_name functions
 // have been moved to recording_commands.rs where they have access to RECORDING_MANAGER
 
-/// Optimized parallel transcription task ensuring ZERO chunk loss
+/// Ordered live transcription with a bounded backlog
 pub fn start_transcription_task<R: Runtime>(
     app: AppHandle<R>,
-    transcription_receiver: tokio::sync::mpsc::UnboundedReceiver<AudioChunk>,
+    transcription_receiver: tokio::sync::mpsc::Receiver<AudioChunk>,
+    save_audio: bool,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        info!("🚀 Starting optimized parallel transcription task - guaranteeing zero chunk loss");
+        info!("Starting live transcription");
 
         // Initialize transcription engine (Whisper or Parakeet based on config)
         let transcription_engine = match super::engine::get_or_init_transcription_engine(&app).await {
@@ -72,13 +74,13 @@ pub fn start_transcription_task<R: Runtime>(
 
         // Create parallel workers for faster processing while preserving ALL chunks
         const NUM_WORKERS: usize = 1; // Serial processing ensures transcripts emit in chronological order
-        let (work_sender, work_receiver) = tokio::sync::mpsc::unbounded_channel::<AudioChunk>();
+        let (work_sender, work_receiver) = tokio::sync::mpsc::channel::<Pending>(4096);
+        let budget = Arc::new(tokio::sync::Semaphore::new(120 * 16000));
         let work_receiver = Arc::new(tokio::sync::Mutex::new(work_receiver));
 
         // Track completion: AtomicU64 for chunks queued, AtomicU64 for chunks completed
         let chunks_queued = Arc::new(AtomicU64::new(0));
         let chunks_completed = Arc::new(AtomicU64::new(0));
-        let input_finished = Arc::new(AtomicBool::new(false));
 
         info!("📊 Starting {} transcription worker{} (serial mode for ordered emission)", NUM_WORKERS, if NUM_WORKERS == 1 { "" } else { "s" });
 
@@ -93,10 +95,11 @@ pub fn start_transcription_task<R: Runtime>(
             let app_clone = app.clone();
             let work_receiver_clone = work_receiver.clone();
             let chunks_completed_clone = chunks_completed.clone();
-            let input_finished_clone = input_finished.clone();
             let chunks_queued_clone = chunks_queued.clone();
 
             let worker_handle = tokio::spawn(async move {
+                let names = crate::vocabulary::Spellings::new(crate::vocabulary::terms());
+                let mut warned = false;
                 info!("👷 Worker {} started", worker_id);
 
                 // PRE-VALIDATE model state to avoid repeated async calls per chunk
@@ -125,7 +128,19 @@ pub fn start_transcription_task<R: Runtime>(
                     };
 
                     match chunk {
-                        Some(chunk) => {
+                        Some(pending) => {
+                            let chunk = match pending.read().await {
+                                Ok(chunk) => chunk,
+                                Err(e) => {
+                                    error!("Could not read queued speech: {e}");
+                                    if !warned {
+                                        warned = true;
+                                        let _ = app_clone.emit("tetro-file-sync-error", "Part of the live transcript is missing. Try Retranscribe after recording.");
+                                    }
+                                    chunks_completed_clone.fetch_add(1, Ordering::SeqCst);
+                                    continue;
+                                }
+                            };
                             // PERFORMANCE OPTIMIZATION: Reduce logging in hot path
                             // Only log every 10th chunk per worker to reduce I/O overhead
                             let should_log_this_chunk = chunk.chunk_id % 10 == 0;
@@ -158,7 +173,10 @@ pub fn start_transcription_task<R: Runtime>(
                             )
                             .await
                             {
-                                Ok((transcript, confidence_opt, is_partial)) => {
+                                Ok((mut transcript, confidence_opt, is_partial)) => {
+                                    if let Some(names) = &names {
+                                        names.apply(&mut transcript);
+                                    }
                                     let confidence_str = match confidence_opt {
                                         Some(c) => format!("{:.2}", c),
                                         None => "N/A".to_string(),
@@ -278,29 +296,9 @@ pub fn start_transcription_task<R: Runtime>(
                                 "message": format!("Worker {} processing... ({}/{})", worker_id, completed, queued)
                             }));
                         }
-                        None => {
-                            // No more chunks available
-                            if input_finished_clone.load(Ordering::SeqCst) {
-                                // Double-check that all queued chunks are actually completed
-                                let final_queued = chunks_queued_clone.load(Ordering::SeqCst);
-                                let final_completed = chunks_completed_clone.load(Ordering::SeqCst);
-
-                                if final_completed >= final_queued {
-                                    info!(
-                                        "👷 Worker {} finishing - all {}/{} chunks processed",
-                                        worker_id, final_completed, final_queued
-                                    );
-                                    break;
-                                } else {
-                                    warn!("👷 Worker {} detected potential chunk loss: {}/{} completed, waiting...", worker_id, final_completed, final_queued);
-                                    // AGGRESSIVE POLLING: Reduced from 50ms to 5ms for faster chunk detection during shutdown
-                                    tokio::time::sleep(tokio::time::Duration::from_millis(5)).await;
-                                }
-                            } else {
-                                // AGGRESSIVE POLLING: Reduced from 10ms to 1ms for faster response during shutdown
-                                tokio::time::sleep(tokio::time::Duration::from_millis(1)).await;
-                            }
-                        }
+                        // recv() returns None only after the sender closes and the queue drains.
+                        // Other workers finish independently. Check counts after all joins below.
+                        None => break,
                     }
                 }
 
@@ -312,21 +310,32 @@ pub fn start_transcription_task<R: Runtime>(
 
         // Main dispatcher: receive chunks and distribute to workers
         let mut receiver = transcription_receiver;
+        let mut spool = super::backlog::Spool::default();
+        let mut warned = false;
         while let Some(chunk) = receiver.recv().await {
-            let queued = chunks_queued.fetch_add(1, Ordering::SeqCst) + 1;
-            info!(
-                "📥 Dispatching chunk {} to workers (total queued: {})",
-                chunk.chunk_id, queued
-            );
-
-            if let Err(_) = work_sender.send(chunk) {
-                error!("❌ Failed to send chunk to workers - this should not happen!");
+            let pending = match spool.queue(chunk, budget.clone(), save_audio).await {
+                Ok(pending) => pending,
+                Err(e) => {
+                    error!("Cannot queue speech: {e}");
+                    if warned {
+                        continue;
+                    }
+                    warned = true;
+                    let _ = app.emit("tetro-file-sync-error", if save_audio {
+                        "Live transcription fell behind. Use Retranscribe after recording to fill any gaps."
+                    } else {
+                        "Live transcription fell behind. Some speech is missing. Audio saving is off."
+                    });
+                    continue;
+                }
+            };
+            chunks_queued.fetch_add(1, Ordering::SeqCst);
+            if work_sender.send(pending).await.is_err() {
                 break;
             }
         }
 
         // Signal that input is finished
-        input_finished.store(true, Ordering::SeqCst);
         drop(work_sender); // Close the channel to signal workers
 
         let total_chunks_queued = chunks_queued.load(Ordering::SeqCst);
@@ -477,7 +486,10 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
             }
         }
         TranscriptionEngine::Parakeet(parakeet_engine) => {
-            match parakeet_engine.transcribe_audio(speech_samples).await {
+            match parakeet_engine
+                .transcribe_audio_with_language(speech_samples, crate::get_language_preference_internal())
+                .await
+            {
                 Ok(text) => {
                     let cleaned_text = text.trim().to_string();
                     if cleaned_text.is_empty() {

@@ -42,3 +42,20 @@ test('an Ollama download cannot overwrite a more recent notes choice', async () 
   expect(await activation.activateDownloadedModel('ollama', 'large')).toBe(false);
   expect(writes).toEqual(['small']);
 });
+
+test('a setup choice survives reload once and a later explicit choice supersedes it', async () => {
+  const storage = new Map<string, string>();
+  Object.defineProperty(window, 'sessionStorage', { value: {
+    setItem: (key: string, value: string) => storage.set(key, value),
+    getItem: (key: string) => storage.get(key) ?? null,
+    removeItem: (key: string) => storage.delete(key),
+  }, configurable: true });
+  storage.set('tetro:pending-setup-parakeet', 'stt-parakeet-multilingual');
+  expect(await activation.activateDownloadedModel('parakeet', 'stt-parakeet-multilingual')).toBe(true);
+  expect(await activation.activateDownloadedModel('parakeet', 'stt-parakeet-multilingual')).toBe(false);
+  activation.requestModelActivation('parakeet', 'stt-parakeet-multilingual', true);
+  expect(activation.pendingSetupModel()).toBe('stt-parakeet-multilingual');
+  await activation.activateModel('localWhisper', 'tiny');
+  expect(activation.pendingSetupModel()).toBeNull();
+  expect(await activation.activateDownloadedModel('parakeet', 'stt-parakeet-multilingual')).toBe(false);
+});

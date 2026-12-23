@@ -67,6 +67,7 @@ const CANCEL_DOWNLOAD_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct WhisperEngine {
     models_dir: PathBuf,
+    model_transition: Mutex<()>,
     current_context: Arc<RwLock<Option<WhisperContext>>>,
     current_model: Arc<RwLock<Option<String>>>,
     available_models: Arc<RwLock<HashMap<String, ModelInfo>>>,
@@ -158,6 +159,7 @@ impl WhisperEngine {
         
         let engine = Self {
             models_dir,
+            model_transition: Mutex::new(()),
             current_context: Arc::new(RwLock::new(None)),
             current_model: Arc::new(RwLock::new(None)),
             available_models: Arc::new(RwLock::new(HashMap::new())),
@@ -270,14 +272,14 @@ impl WhisperEngine {
     }
     
     pub async fn load_model(&self, model_name: &str) -> Result<()> {
-        let models = self.available_models.read().await;
-        let model_info = models.get(model_name)
+        let _transition = self.model_transition.lock().await;
+        let model_info = self.available_models.read().await.get(model_name).cloned()
             .ok_or_else(|| anyhow!("Model {} not found", model_name))?;
 
         match model_info.status {
             ModelStatus::Available => {
                 // FIX 5: Check if this model is already loaded
-                if let Some(current_model) = self.current_model.read().await.as_ref() {
+                if let Some(current_model) = self.get_current_model().await {
                     if current_model == model_name {
                         log::info!("Model {} is already loaded, skipping reload", model_name);
                         return Ok(());
@@ -285,7 +287,7 @@ impl WhisperEngine {
 
                     // FIX 5: Unload current model before loading new one
                     log::info!("Unloading current model '{}' before loading '{}'", current_model, model_name);
-                    self.unload_model().await;
+                    self.unload_locked().await;
                 }
 
                 log::info!("Loading model: {}", model_name);
@@ -315,17 +317,13 @@ impl WhisperEngine {
                     acceleration.gpu_device,
                 );
 
-                // PERFORMANCE: Suppress verbose C library logs during model loading
-                // This hides the excessive Metal/GGML initialization logs in release builds
-                let ctx = {
-                    // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
-
-                    // Load whisper context with hardware-optimized parameters
-                    crate::model_integrity::whisper(&model_info.path)?;
-                    WhisperContext::new_with_params(&model_info.path.to_string_lossy(), context_param)
-                        .map_err(|e| anyhow!("Failed to load model {}: {}", model_name, e))?
-                    // Suppressor dropped here, stderr restored
-                };
+                // Hashing and loading a large model must not stall an async worker.
+                let path = model_info.path;
+                let ctx = tokio::task::spawn_blocking(move || {
+                    crate::model_integrity::whisper(&path)?;
+                    WhisperContext::new_with_params(&path.to_string_lossy(), context_param)
+                        .map_err(|e| anyhow!("Failed to load model {}: {}", path.display(), e))
+                }).await??;
 
                 // Update current context and model
                 *self.current_context.write().await = Some(ctx);
@@ -354,7 +352,12 @@ impl WhisperEngine {
         }
     }
 
-    pub async fn unload_model(&self) -> bool  {
+    pub async fn unload_model(&self) -> bool {
+        let _transition = self.model_transition.lock().await;
+        self.unload_locked().await
+    }
+
+    async fn unload_locked(&self) -> bool {
         let mut ctx_guard = self.current_context.write().await;
         let unloaded = ctx_guard.take().is_some();
         if unloaded {
@@ -1273,6 +1276,21 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
     use tokio::time::{timeout, Duration};
+
+    #[tokio::test]
+    async fn switching_models_releases_the_name_lock_even_if_the_new_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = WhisperEngine::new_with_models_dir(Some(dir.path().to_owned())).unwrap();
+        engine.discover_models().await.unwrap();
+        engine.available_models.write().await.get_mut("tiny").unwrap().status = ModelStatus::Available;
+        *engine.current_model.write().await = Some("base".into());
+
+        let result = timeout(Duration::from_secs(5), engine.load_model("tiny")).await
+            .expect("switching models deadlocked");
+        assert!(result.is_err());
+        assert_eq!(engine.get_current_model().await, None);
+        assert!(!engine.is_model_loaded().await);
+    }
 
     fn tiny_model(models: &[ModelInfo]) -> &ModelInfo {
         models

@@ -59,7 +59,7 @@ pub fn local_models(models_dir: &Path) -> Vec<ModelInfo> {
             if !file_name.starts_with("ggml-") || !file_name.ends_with(".bin") {
                 return None;
             }
-            if WHISPER_MODEL_CATALOG.iter().any(|&(_, catalog_file, ..)| catalog_file == file_name) {
+            if WHISPER_MODEL_CATALOG.iter().any(|&(_, catalog_file, ..)| catalog_file.eq_ignore_ascii_case(&file_name)) {
                 return None;
             }
             let path = entry.path();
@@ -68,6 +68,9 @@ pub fn local_models(models_dir: &Path) -> Vec<ModelInfo> {
                 return None;
             }
             let name = model_name_from_file(&file_name)?;
+            if WHISPER_MODEL_CATALOG.iter().any(|&(id, ..)| id.eq_ignore_ascii_case(&name)) {
+                return None;
+            }
             let (accuracy, speed) = guess_profile(&name);
             Some(ModelInfo {
                 name,
@@ -152,6 +155,14 @@ mod tests {
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].name, "large-v3-turbo-custom");
         assert_eq!(models[0].speed, "Medium");
+    }
+
+    #[test]
+    fn local_filenames_cannot_shadow_catalog_models() {
+        let dir = tempfile::tempdir().unwrap();
+        fake_model(&dir.path().join("ggml-Tiny.bin"));
+        fake_model(&dir.path().join("ggml-tiny-.bin"));
+        assert!(local_models(dir.path()).is_empty());
     }
 
     #[test]

@@ -330,9 +330,10 @@ pub fn chunk_text(text: &str, chunk_size_tokens: usize, overlap_tokens: usize) -
     let chunk_size_chars = (chunk_size_tokens as f64 * chars_per_token).ceil() as usize;
     let overlap_chars = (overlap_tokens as f64 * chars_per_token).ceil() as usize;
 
-    // Collect characters for indexing (needed for proper Unicode support)
-    let chars: Vec<char> = text.chars().collect();
-    let total_chars = chars.len();
+    // Resolve UTF-8 offsets once, even when many chunks overlap.
+    let offsets: Vec<_> = text.char_indices().map(|(i, _)| i)
+        .chain(std::iter::once(text.len())).collect();
+    let total_chars = offsets.len() - 1;
 
     if total_chars <= chunk_size_chars {
         info!("Text is shorter than chunk size, returning as a single chunk.");
@@ -347,13 +348,15 @@ pub fn chunk_text(text: &str, chunk_size_tokens: usize, overlap_tokens: usize) -
         let mut emitted_end_char = end_char;
 
         // Convert character indices to byte indices for string slicing
-        let start_byte: usize = chars[..start_char].iter().map(|c| c.len_utf8()).sum();
-        let mut end_byte: usize = chars[..end_char].iter().map(|c| c.len_utf8()).sum();
+        let start_byte: usize = offsets[start_char];
+        let mut end_byte: usize = offsets[end_char];
 
         // Try to break at sentence or word boundary for cleaner chunks
         if end_char < total_chars {
             let slice = &text[start_byte..end_byte];
-            let sentence_boundary = slice.rfind(". ").map(|index| index + 2);
+            let sentence_boundary = [". ", "։ ", "。"].iter()
+                .filter_map(|&ending| slice.rfind(ending).map(|index| index + ending.len()))
+                .max();
             let word_boundary = slice.rfind(' ').map(|index| index + 1);
             let boundary = sentence_boundary
                 .filter(|end| slice[..*end].chars().count() > overlap_chars)
@@ -804,6 +807,15 @@ mod tests {
     #[test]
     fn chunk_text_keeps_unicode_boundaries() {
         assert_eq!(chunk_text("é ab", 1, 0), vec!["é ", "ab"]);
+    }
+
+    #[test]
+    fn chunk_text_finds_armenian_and_cjk_sentence_endings() {
+        for text in ["Մեկ։ երկու երեք չորս հինգ", "你好。你好吗世界你好世界你好世界"] {
+            let chunks = chunk_text(text, 4, 0);
+            assert_eq!(chunks.concat(), text);
+            assert!(chunks[0].ends_with("։ ") || chunks[0].ends_with("。"));
+        }
     }
 
     #[test]

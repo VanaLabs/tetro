@@ -12,6 +12,7 @@ import { configService } from '@/services/configService';
 import { WhisperAPI } from '@/lib/whisper';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import {
+  COHERE_MODEL,
   applyTranscriptionLanguageSelection,
   ARMENIAN_PARAKEET_MODEL,
   ARMENIAN_PARAKEET_SIZE_MB,
@@ -47,7 +48,7 @@ export function LanguageSelection({
   } = useConfig();
 
   const displayedLanguage = recordingLanguageCode(provider, transcriptModelConfig.model, selectedLanguage);
-  const availableLanguages = languagesForTranscriptionProvider(LANGUAGES, provider);
+  const availableLanguages = languagesForTranscriptionProvider(LANGUAGES, provider, transcriptModelConfig.model);
   const controlsDisabled = disabled || saving || downloading;
 
   const applyLanguageSelection = async (languageCode: string, useRecommendedArmenianModel = false) => {
@@ -206,7 +207,10 @@ export function LanguageSelection({
               <p>Auto-detect can guess wrong. Pick the language when you know it.</p>
             </div>
           )}
-          {selectedLanguage === 'auto-translate' && (
+          {transcriptModelConfig.model === COHERE_MODEL && (
+            <p>Cohere supports 14 spoken languages. Choose another model for other languages or English translation.</p>
+          )}
+          {displayedLanguage === 'auto-translate' && (
             <div className="rounded border border-blue-200 bg-blue-50 p-2 text-blue-800">
               <p className="font-medium">Translation mode active</p>
               <p className="mt-1">Transcription will be translated to English.</p>

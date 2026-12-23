@@ -30,6 +30,7 @@ test('setup choices open their pickers and lock while recording starts', () => {
   expect(language).toHaveBeenCalledTimes(1); expect(model).toHaveBeenCalledTimes(1);
   expect(buttons[0].props['aria-label']).toContain('Spoken language: Armenian');
   act(() => view.update(<RecordingReady {...props} starting disabled />));
+  expect(view.root.findByProps({ role: 'status' }).children.join('')).toContain('microphone permission');
   expect(view.root.findAllByType('button').every(b => b.props.disabled)).toBe(true);
   act(() => view.update(<RecordingReady {...props} finishing />));
   expect(view.root.findAllByType('button')).toHaveLength(0);

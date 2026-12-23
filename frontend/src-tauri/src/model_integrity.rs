@@ -22,7 +22,7 @@ fn verify_expected(path:&Path,key:&str,sha:&str,size:u64)->anyhow::Result<()> {
     // same-size rewrites. Rehash there before every native model load; the
     // Unix cache also includes inode and change-time metadata.
     if cfg!(unix) && VERIFIED.lock().unwrap().get(&cache_key)==Some(&stamp) {return Ok(())}
-    let mut h=Sha256::new();let mut buf=[0;1024*1024];
+    let mut h=Sha256::new();let mut buf=vec![0;1024*1024];
     loop {let n=file.read(&mut buf)?;if n==0 {break}h.update(&buf[..n]);}
     anyhow::ensure!(identity(&file.metadata()?)==stamp,"Model changed during verification");
     anyhow::ensure!(format!("{:x}",h.finalize())==sha,"Model fingerprint mismatch; remove it and download again");
@@ -30,7 +30,7 @@ fn verify_expected(path:&Path,key:&str,sha:&str,size:u64)->anyhow::Result<()> {
 }
 pub fn whisper(path:&Path)->anyhow::Result<()> {
     let name=path.file_name().and_then(|v|v.to_str()).ok_or_else(||anyhow::anyhow!("Invalid model path"))?;
-    let key=format!("stt-whisper/{name}");
+    let key=format!("stt-whisper/{}", name.to_ascii_lowercase());
     // User-imported Whisper models use non-catalog names and are explicitly user supplied.
     if CATALOG.contains_key(&key) {verify(path,&key)?;} Ok(())
 }

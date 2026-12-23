@@ -23,6 +23,10 @@ use super::models;
 
 /// Sidecar process manager with keep-alive and health monitoring
 pub struct SidecarManager {
+    // The line protocol has no request IDs. Hold this through the response.
+    exchange: Mutex<()>,
+    generation: AtomicUsize,
+
     /// Child process handle
     child_process: Arc<Mutex<Option<Child>>>,
 
@@ -76,7 +80,10 @@ impl Drop for RequestGuard {
 impl SidecarManager {
     /// Create a new sidecar manager
     pub fn new(_app_data_dir: PathBuf) -> Result<Self> {
-        let helper_binary_path = Self::resolve_helper_binary()?;
+        Self::with_helper(Self::resolve_helper_binary()?)
+    }
+
+    fn with_helper(helper_binary_path: PathBuf) -> Result<Self> {
 
         // Get idle timeout from env var or use default
         let idle_timeout_secs = std::env::var("LLAMA_IDLE_TIMEOUT")
@@ -91,6 +98,8 @@ impl SidecarManager {
         log::info!("Helper binary path: {}", helper_binary_path.display());
 
         Ok(Self {
+            exchange: Mutex::new(()),
+            generation: AtomicUsize::new(0),
             child_process: Arc::new(Mutex::new(None)),
             stdin_writer: Arc::new(Mutex::new(None)),
             stdout_reader: Arc::new(Mutex::new(None)),
@@ -265,7 +274,8 @@ impl SidecarManager {
     }
 
     /// Ensure sidecar is running, spawn if needed
-    pub async fn ensure_running(&self, model_path: PathBuf) -> Result<()> {
+    pub async fn ensure_running(self: &Arc<Self>, model_path: PathBuf) -> Result<()> {
+        let _exchange = self.exchange.lock().await;
         // Check if already running with correct model
         {
             let current_model = self.current_model_path.read().await;
@@ -281,7 +291,7 @@ impl SidecarManager {
     }
 
     /// Spawn the sidecar process
-    async fn spawn(&self, model_path: PathBuf) -> Result<()> {
+    async fn spawn(self: &Arc<Self>, model_path: PathBuf) -> Result<()> {
         // Shutdown existing process if running
         self.shutdown().await?;
 
@@ -298,6 +308,7 @@ impl SidecarManager {
         command.arg("-n").arg("10").arg(&self.helper_binary_path);
 
         command
+            .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit()) // Log stderr to main process
@@ -346,15 +357,14 @@ impl SidecarManager {
 
         log::info!("Sidecar spawned successfully");
 
-        // Start background tasks
-        self.start_health_check_loop();
-        self.start_idle_check_loop();
+        self.start_maintenance();
 
         Ok(())
     }
 
     /// Send a request to the sidecar and wait for response
     pub async fn send_request(&self, request_json: String, timeout: Duration) -> Result<String> {
+        let _exchange = self.exchange.lock().await;
         // Track active request
         let _guard = RequestGuard::new(self.active_request_count.clone());
 
@@ -479,7 +489,7 @@ impl SidecarManager {
 
     /// Force shutdown the sidecar
     pub async fn shutdown(&self) -> Result<()> {
-        // Set shutdown flag
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.should_shutdown.store(true, Ordering::SeqCst);
 
         // Send shutdown command
@@ -558,118 +568,68 @@ impl SidecarManager {
         last_activity.elapsed().as_secs()
     }
 
-    /// Start health check loop (runs in background)
-    fn start_health_check_loop(&self) {
-        let manager = Self {
-            child_process: self.child_process.clone(),
-            stdin_writer: self.stdin_writer.clone(),
-            stdout_reader: self.stdout_reader.clone(),
-            last_activity: self.last_activity.clone(),
-            is_healthy: self.is_healthy.clone(),
-            should_shutdown: self.should_shutdown.clone(),
-            active_request_count: self.active_request_count.clone(),
-            helper_binary_path: self.helper_binary_path.clone(),
-            current_model_path: self.current_model_path.clone(),
-            idle_timeout_secs: self.idle_timeout_secs,
-        };
-
+    fn start_maintenance(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let generation = self.generation.load(Ordering::SeqCst);
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(30));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
             loop {
-                interval.tick().await;
-
-                if manager.should_shutdown.load(Ordering::SeqCst) {
-                    log::debug!("Health check loop: shutdown flag set, exiting");
-                    break;
-                }
-
-                if !manager.is_healthy() {
-                    log::debug!("Health check loop: sidecar unhealthy, skipping ping");
-                    continue;
-                }
-
-                // Don't ping if we are busy with a request
-                if manager.active_request_count.load(Ordering::SeqCst) > 0 {
-                    continue;
-                }
-
-                log::debug!("Health check: sending ping");
-                if let Err(e) = manager.send_ping().await {
-                    log::warn!("Health check failed: {}", e);
-                    manager.is_healthy.store(false, Ordering::SeqCst);
-                }
+                // Do not race a cold start with an immediate interval tick.
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let Some(manager) = weak.upgrade() else { break };
+                if !manager.maintain(generation).await { break; }
             }
-
-            log::debug!("Health check loop exited");
         });
     }
 
-    /// Start idle check loop (runs in background)
-    fn start_idle_check_loop(&self) {
-        let manager = Self {
-            child_process: self.child_process.clone(),
-            stdin_writer: self.stdin_writer.clone(),
-            stdout_reader: self.stdout_reader.clone(),
-            last_activity: self.last_activity.clone(),
-            is_healthy: self.is_healthy.clone(),
-            should_shutdown: self.should_shutdown.clone(),
-            active_request_count: self.active_request_count.clone(),
-            helper_binary_path: self.helper_binary_path.clone(),
-            current_model_path: self.current_model_path.clone(),
-            idle_timeout_secs: self.idle_timeout_secs,
-        };
-
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(60));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-            loop {
-                interval.tick().await;
-
-                if manager.should_shutdown.load(Ordering::SeqCst) {
-                    log::debug!("Idle check loop: shutdown flag set, exiting");
-                    break;
-                }
-
-                // Don't shutdown if we are busy
-                if manager.active_request_count.load(Ordering::SeqCst) > 0 {
-                    // Update activity to prevent timeout immediately after request finishes
-                    manager.update_activity().await;
-                    continue;
-                }
-
-                let idle_secs = manager.seconds_since_activity().await;
-                log::debug!("Idle check: {}s since last activity", idle_secs);
-
-                if idle_secs > manager.idle_timeout_secs {
-                    log::info!(
-                        "Sidecar idle for {}s (timeout: {}s), shutting down",
-                        idle_secs,
-                        manager.idle_timeout_secs
-                    );
-
-                    if let Err(e) = manager.shutdown().await {
-                        log::error!("Failed to shutdown idle sidecar: {}", e);
-                    }
-
-                    break;
-                }
+    async fn maintain(&self, generation: usize) -> bool {
+        let Ok(_exchange) = self.exchange.try_lock() else { return true };
+        if self.should_shutdown.load(Ordering::SeqCst)
+            || self.generation.load(Ordering::SeqCst) != generation
+        {
+            return false;
+        }
+        if self.seconds_since_activity().await > self.idle_timeout_secs {
+            if let Err(e) = self.shutdown().await {
+                log::error!("Failed to shut down idle sidecar: {}", e);
             }
-
-            log::debug!("Idle check loop exited");
-        });
+            return false;
+        }
+        if self.is_healthy() {
+            if let Err(e) = self.send_ping().await {
+                log::warn!("Health check failed: {}", e);
+                self.is_healthy.store(false, Ordering::SeqCst);
+            }
+        }
+        true
     }
 }
 
 impl Drop for SidecarManager {
     fn drop(&mut self) {
-        // Set shutdown flag
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.should_shutdown.store(true, Ordering::SeqCst);
 
         // Note: Actual cleanup happens in shutdown() method
         // We can't do async work in Drop, so this is best-effort
         log::debug!("SidecarManager dropped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn maintenance_skips_busy_exchange_and_retires_after_restart() {
+        let manager = SidecarManager::with_helper(PathBuf::from("test-only")).unwrap();
+        manager.is_healthy.store(true, Ordering::SeqCst);
+        let generation = manager.generation.load(Ordering::SeqCst);
+        let busy = manager.exchange.lock().await;
+        assert!(manager.maintain(generation).await);
+        assert!(manager.is_healthy());
+        drop(busy);
+        manager.shutdown().await.unwrap();
+        manager.should_shutdown.store(false, Ordering::SeqCst);
+        assert!(!manager.maintain(generation).await);
     }
 }

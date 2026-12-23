@@ -4,6 +4,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
   { title: 'Record', intro: 'Capture your microphone and computer sound together. Tell everyone before recording.', steps: [
     { title: 'Choose your audio devices', text: 'Open New recording, then Audio. Choose the microphone you will speak into and the device playing the call. Refresh the list if you just connected a headset. The sound meters become active when recording starts.' },
     { title: 'Choose the spoken language', text: 'The language here is what people will speak. Detect automatically is useful for mixed languages. Choose a model that supports the language; the model picker explains the available choices.' },
+    { title: 'Choose when to summarize', text: 'Auto-summary is off by default. Turn it on for this recording to get a summary after saving. Change the default in Settings → Summary. You can also choose Write summary in a saved meeting.' },
     { title: 'Begin the recording', text: 'Choose Start recording. Check that the microphone and computer-sound meters move when there is sound. The transcript appears as speech is processed; a short delay is normal, especially with a larger model.' },
     { title: 'Pause without ending the meeting', text: 'Pause stops capturing sound. Resume continues the same meeting. The timer and recording controls show whether you are recording or paused.' },
     { title: 'Mark a moment worth returning to', text: 'Choose Highlight when a decision, question or useful detail comes up. The saved moment helps you find that part of the conversation later.' },
@@ -20,7 +21,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     { title: 'Correct a line', text: 'Double-click a transcript line or use its pencil button. Fix the text, then Save or press Enter. Shift + Enter adds a new line; Cancel leaves the text as it was.' },
     { title: 'Keep a useful spelling', text: 'After a word correction, Tetro may offer to add it to Names & terms. You can also add terms in Settings → Transcription. Whisper and summary models use these as hints, so still check the output.' },
     { title: 'Try transcription again when needed', text: 'Retranscribe uses the saved audio with another language or model. Your edits and highlighted moments are preserved. Previous versions lets you inspect earlier transcript text.' },
-    { title: 'Use the view that fits', text: 'Side by side shows transcript and summary together. Turn it off to read one view at a time. Hide the meeting list for more room, or drag the divider to adjust the two panels.' },
+    { title: 'Use the view that fits', text: 'Side by side keeps the transcript on the left and the summary on the right. Turn it off to read one view at a time. Hide the meeting list for more room, or drag the divider to resize the panels. Double-click the divider to reset it.' },
   ] },
   { title: 'Write summaries', intro: 'A template gives the summary its structure; the summary model writes the first draft.', steps: [
     { title: 'Choose the right structure', text: 'Pick a template beside Write summary. General Summary works for anything; Ideas & Notes, Team Meeting and Interview give common recordings a more specific shape. More templates cover focused uses, and you can create your own.' },

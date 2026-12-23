@@ -13,18 +13,9 @@ export interface OnboardingContainerProps {
   description?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  step?: number;
-  totalSteps?: number;
-  stepOffset?: number;
-  hideProgress?: boolean;
-  centered?: boolean;
-  className?: string;
-  showNavigation?: boolean;
+  step: number;
+  totalSteps: number;
   navigationDisabled?: boolean;
-  onNext?: () => void;
-  onPrevious?: () => void;
-  canGoNext?: boolean;
-  canGoPrevious?: boolean;
 }
 
 export interface PermissionRowProps {

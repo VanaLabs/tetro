@@ -18,6 +18,7 @@ mock.module('../../src/components/AISummary/BlockNoteSummaryView', () => ({ Bloc
 mock.module('../../src/components/ui/dialog', () => Object.fromEntries(['Dialog','DialogContent','DialogDescription','DialogTitle'].map(key => [key, ({ children }: any) => <>{children}</>])));
 mock.module('../../src/hooks/useTemplateSuggestion', () => ({ useTemplateSuggestion: () => null }));
 mock.module('../../src/hooks/useRecentLanguages', () => ({ useRecentLanguages: () => ({ addRecent: () => {} }) }));
+mock.module('../../src/contexts/RecordingStateContext', () => ({ useRecordingState: () => ({ isRecording: false }) }));
 mock.module('sonner', () => ({ toast: { info: () => {}, warning: () => {}, error: () => {} } }));
 mock.module('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 mock.module('@tauri-apps/api/core', () => ({ invoke: async () => true }));

@@ -7,7 +7,7 @@ import { useRetranscription } from '@/components/tetro/RetranscribeProgress';
 import { SpeakersButton } from '@/components/tetro/Speakers';
 import { useConfig } from '@/contexts/ConfigContext';
 import { FindBar, useTranscriptFind } from '@/components/tetro/TranscriptFind';
-import { PlaybackProvider } from '@/components/tetro/MeetingPlayer';
+import { SummaryLocator } from './SummaryLocator';
 import { Transcript, TranscriptSegmentData } from '@/types';
 import { TranscriptView } from '@/components/TranscriptView';
 import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptView';
@@ -98,9 +98,12 @@ export function TranscriptPanel({
   const [showRetranscribe, setShowRetranscribe] = useState(false);
   const displaySegments = wholeTranscript ?? convertedSegments;
   const find = useTranscriptFind(displaySegments);
+  // A different meeting or edited lines: drop the copy of the whole transcript.
+  useEffect(() => { setWholeTranscript(null); }, [meetingId, searchRevision]);
+  // Load every line while find is open. Closing find keeps them, so the list stays where the match was.
   useEffect(() => {
     let cancelled = false;
-    setWholeTranscript(null); setSearchError('');
+    setSearchError('');
     if (!find.open || !meetingId) { setSearchLoading(false); return; }
     setSearchLoading(true);
     allTranscriptLines<Transcript>((offset, limit) => invoke('api_get_meeting_transcripts', { meetingId, offset, limit }), () => cancelled)
@@ -111,7 +114,10 @@ export function TranscriptPanel({
   }, [find.open, meetingId, searchRevision]);
   const refresh = async () => { await onRefetchTranscripts?.(); setSearchRevision(r => r + 1); };
   const retranscription = useRetranscription(meetingId, refresh);
-  const { betaFeatures } = useConfig();
+  const { betaFeatures, showConfidenceIndicator, recordingPosition } = useConfig();
+  const speakerLabels = useMemo(() => betaFeatures.speakerLabels && meetingId
+    ? { meetingId, onRenamed: async () => { await onRefetchTranscripts?.(); } }
+    : undefined, [betaFeatures.speakerLabels, meetingId, onRefetchTranscripts]);
   // Arriving from library search (?q=…): open find with that text.
   const searchParams = useSearchParams();
   const arrivedQuery = searchParams?.get('q') ?? '';
@@ -167,11 +173,12 @@ export function TranscriptPanel({
   };
 
   return (
-    <PlaybackProvider meetingId={meetingId}>
+    <>
+    <SummaryLocator meetingId={meetingId} find={find} busy={retranscription.active} />
     <div className="flex h-full min-w-0 w-full bg-white flex-col relative @container">
-      {/* Title area */}
-      <div className="tetro-pane-toolbar">
+      <div className="tetro-pane-toolbar tetro-transcript-tools">
         <TranscriptButtonGroup
+          retranscribing={retranscription.active}
           transcriptCount={usePagination ? (totalCount ?? convertedSegments.length) : (transcripts?.length || 0)}
           onCopyTranscript={onCopyTranscript}
           onFindTranscript={() => find.setOpen(true)}
@@ -209,7 +216,9 @@ export function TranscriptPanel({
           isProcessing={false}
           isStopping={false}
           enableStreaming={false}
-          showConfidence={true}
+          showConfidence={showConfidenceIndicator}
+          initialPosition={searchParams?.get('source') === 'recording' && recordingPosition?.meetingId === meetingId
+            ? recordingPosition : undefined}
           disableAutoScroll={disableAutoScroll}
           hasMore={wholeTranscript ? false : hasMore}
           isLoadingMore={isLoadingMore}
@@ -218,7 +227,7 @@ export function TranscriptPanel({
           onLoadMore={onLoadMore}
           find={find.state}
           marks={marks}
-          speakerLabels={betaFeatures.speakerLabels && meetingId ? { meetingId, onRenamed: async () => { await onRefetchTranscripts?.(); } } : undefined}
+          speakerLabels={speakerLabels}
           onEditSegment={meetingId && !isRecording ? editLine : undefined}
           emptyState={meetingId ? <div className="tetro-ready"><p className="tetro-ready-title">No transcript yet</p><p className="tetro-ready-sub">{meetingFolderPath ? 'Your recording is saved. Turn its speech into text when you’re ready.' : 'There are no transcript lines or linked recording for this meeting.'}</p>{meetingFolderPath && <button className="tetro-key tetro-key-amber" onClick={() => setShowRetranscribe(true)}>Transcribe recording</button>}</div> : undefined}
         />
@@ -226,6 +235,6 @@ export function TranscriptPanel({
 
     </div>
     {meetingId && <RetranscribeDialog open={showRetranscribe} onOpenChange={setShowRetranscribe} meetingId={meetingId} meetingFolderPath={meetingFolderPath ?? null} onComplete={() => void refresh()} />}
-    </PlaybackProvider>
+    </>
   );
 }

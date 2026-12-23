@@ -31,21 +31,21 @@ const VAD_REDEMPTION_TIME_MS: u32 = 500;
 struct AudioMixerRingBuffer {
     mic_buffer: VecDeque<f32>,
     system_buffer: VecDeque<f32>,
-    window_size_samples: usize,  // Fixed mixing window (e.g., 50ms)
-    max_buffer_size: usize,  // Safety limit (e.g., 100ms)
+    window_size_samples: usize,
+    dual_input: bool,
+    max_buffer_size: usize, // Maximum retained samples per source
 }
 
 impl AudioMixerRingBuffer {
     fn new(sample_rate: u32) -> Self {
-        // Use 50ms windows for mixing
+        // Retain the established 600ms mixing window
         let window_ms = 600.0;
         let window_size_samples = (sample_rate as f32 * window_ms / 1000.0) as usize;
 
-        // CRITICAL FIX: Increase max buffer to 400ms for system audio stability
         // System audio (especially Core Audio on macOS) can have significant jitter
         // due to sample-by-sample streaming → batching → channel transmission
         // Accounts for: RNNoise buffering + Core Audio jitter + processing delays
-        let max_buffer_size = window_size_samples * 8;  // 400ms (was 200ms)
+        let max_buffer_size = window_size_samples * 8;
 
         info!("🔊 Ring buffer initialized: window={}ms ({} samples), max={}ms ({} samples)",
               window_ms, window_size_samples,
@@ -56,20 +56,11 @@ impl AudioMixerRingBuffer {
             system_buffer: VecDeque::with_capacity(max_buffer_size),
             window_size_samples,
             max_buffer_size,
+            dual_input: false,
         }
     }
 
     fn add_samples(&mut self, device_type: DeviceType, samples: Vec<f32>) {
-        // Log buffer health periodically for diagnostics
-        static mut SAMPLE_COUNTER: u64 = 0;
-        unsafe {
-            SAMPLE_COUNTER += 1;
-            if SAMPLE_COUNTER % 200 == 0 {
-                debug!("📊 Ring buffer status: mic={} samples, sys={} samples (max={})",
-                       self.mic_buffer.len(), self.system_buffer.len(), self.max_buffer_size);
-            }
-        }
-
         match device_type {
             DeviceType::Microphone => self.mic_buffer.extend(samples),
             DeviceType::System => self.system_buffer.extend(samples),
@@ -88,7 +79,7 @@ impl AudioMixerRingBuffer {
                   self.system_buffer.len() - self.max_buffer_size);
         }
 
-        // Safety: prevent buffer overflow (keep only last 200ms)
+        // Keep at most eight windows in each input buffer.
         while self.mic_buffer.len() > self.max_buffer_size {
             self.mic_buffer.pop_front();
         }
@@ -98,8 +89,15 @@ impl AudioMixerRingBuffer {
     }
 
     fn can_mix(&self) -> bool {
-        self.mic_buffer.len() >= self.window_size_samples ||
-        self.system_buffer.len() >= self.window_size_samples
+        let mic = self.mic_buffer.len();
+        let system = self.system_buffer.len();
+        // With two sources, wait for the lagging device. A disconnected or
+        // silent device cannot stall mixing for more than one extra window.
+        let ready = mic.max(system) >= self.window_size_samples;
+        ready
+            && (!self.dual_input
+                || mic.min(system) >= self.window_size_samples
+                || mic.max(system) >= 2 * self.window_size_samples)
     }
 
     fn silence_muted_inputs(&mut self, inputs: super::input_controls::InputState) {
@@ -112,52 +110,21 @@ impl AudioMixerRingBuffer {
             return None;
         }
 
-        // Extract mic window with zero-padding for incomplete buffers
-        // Zero-padding (silence) is preferred over last-sample-hold to prevent artifacts
-
-        // Extract mic window (or pad with zeros if insufficient data)
-        let mic_window = if self.mic_buffer.len() >= self.window_size_samples {
-            // Enough mic data - drain window
-            self.mic_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.mic_buffer.is_empty() {
-            // Some mic data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.mic_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No mic data - return silence
-            vec![0.0; self.window_size_samples]
-        };
-
-        // Extract system window (or pad with zeros if insufficient data)
-        let sys_window = if self.system_buffer.len() >= self.window_size_samples {
-            // Enough system data - drain window
-            self.system_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.system_buffer.is_empty() {
-            // Some system data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.system_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No system data - return silence
-            vec![0.0; self.window_size_samples]
-        };
-
-        Some((mic_window, sys_window))
+        self.drain_window(self.window_size_samples)
     }
 
+    fn drain_window(&mut self, limit: usize) -> Option<(Vec<f32>, Vec<f32>)> {
+        let count = limit.min(self.mic_buffer.len().max(self.system_buffer.len()));
+        if count == 0 {
+            return None;
+        }
+        let take = |buffer: &mut VecDeque<f32>| {
+            let mut data: Vec<_> = buffer.drain(..count.min(buffer.len())).collect();
+            data.resize(count, 0.0);
+            data
+        };
+        Some((take(&mut self.mic_buffer), take(&mut self.system_buffer)))
+    }
 }
 
 /// Simple audio mixer without aggressive ducking
@@ -705,8 +672,8 @@ impl AudioCapture {
 /// VAD-driven audio processing pipeline
 /// Uses Voice Activity Detection to segment speech in real-time and send only speech to Whisper
 pub struct AudioPipeline {
-    receiver: mpsc::UnboundedReceiver<AudioChunk>,
-    transcription_sender: mpsc::UnboundedSender<AudioChunk>,
+    receiver: mpsc::Receiver<AudioChunk>,
+    transcription_sender: mpsc::Sender<AudioChunk>,
     state: Arc<RecordingState>,
     vad_processor: ContinuousVadProcessor,
     sample_rate: u32,
@@ -720,13 +687,13 @@ pub struct AudioPipeline {
     ring_buffer: AudioMixerRingBuffer,
     mixer: ProfessionalAudioMixer,
     // Recording sender for pre-mixed audio
-    recording_sender_for_mixed: Option<mpsc::UnboundedSender<AudioChunk>>,
+    recording_sender_for_mixed: Option<mpsc::Sender<AudioChunk>>,
 }
 
 impl AudioPipeline {
     pub fn new(
-        receiver: mpsc::UnboundedReceiver<AudioChunk>,
-        transcription_sender: mpsc::UnboundedSender<AudioChunk>,
+        receiver: mpsc::Receiver<AudioChunk>,
+        transcription_sender: mpsc::Sender<AudioChunk>,
         state: Arc<RecordingState>,
         target_chunk_duration_ms: u32,
         sample_rate: u32,
@@ -744,7 +711,8 @@ impl AudioPipeline {
 
         // Device kind information can be used for adaptive buffering in the future
         // For now, we log it for monitoring and potential optimization
-        let _ = (mic_device_name, mic_device_kind, system_device_name, system_device_kind);
+        let dual_input =
+            mic_device_name != "No Microphone" && system_device_name != "No System Audio";
 
         // Create VAD processor. The VAD processor handles 48kHz->16kHz resampling
         // internally.
@@ -777,7 +745,8 @@ impl AudioPipeline {
         );
 
         // Initialize professional audio mixing components
-        let ring_buffer = AudioMixerRingBuffer::new(sample_rate);
+        let mut ring_buffer = AudioMixerRingBuffer::new(sample_rate);
+        ring_buffer.dual_input = dual_input;
         let mixer = ProfessionalAudioMixer::new(sample_rate);
 
         // Note: target_chunk_duration_ms is ignored - VAD controls segmentation now
@@ -806,181 +775,110 @@ impl AudioPipeline {
     pub async fn run(mut self) -> Result<()> {
         info!("VAD-driven audio pipeline started - segments sent in real-time based on speech detection");
 
-        // CRITICAL FIX: Continue processing until channel is closed, not based on recording state
-        // This ensures ALL chunks are processed during shutdown, fixing premature meeting completion
-        // Previous bug: Loop checked `while self.state.is_recording()` which caused early exit when
-        // stop_recording() was called, losing flush signals and remaining chunks in the pipeline
-        loop {
-            // Receive audio chunks with timeout
-            match tokio::time::timeout(
-                std::time::Duration::from_millis(50), // Shorter timeout for responsiveness
-                self.receiver.recv()
-            ).await {
-                Ok(Some(chunk)) => {
-                    // PERFORMANCE: Check for flush signal (special chunk with ID >= u64::MAX - 10)
-                    // Multiple flush signals may be sent to ensure processing
-                    if chunk.chunk_id >= u64::MAX - 10 {
-                        info!("📥 Received FLUSH signal #{} - flushing VAD processor", u64::MAX - chunk.chunk_id);
-                        self.flush_remaining_audio()?;
-                        // Continue processing to handle any remaining chunks
-                        continue;
-                    }
+        let mut last_timestamp = 0.0;
+        while let Some(chunk) = self.receiver.recv().await {
+            last_timestamp = chunk.timestamp;
+            // PERFORMANCE OPTIMIZATION: Eliminate per-chunk logging overhead
+            // Logging in hot paths causes severe performance degradation
+            self.processed_chunks += 1;
 
-                    // PERFORMANCE OPTIMIZATION: Eliminate per-chunk logging overhead
-                    // Logging in hot paths causes severe performance degradation
-                    self.processed_chunks += 1;
+            // Smart batching: collect metrics instead of logging every chunk
+            if let Some(ref batcher) = self.metrics_batcher {
+                let avg_level =
+                    chunk.data.iter().map(|&x| x.abs()).sum::<f32>() / chunk.data.len() as f32;
+                let duration_ms = chunk.data.len() as f64 / chunk.sample_rate as f64 * 1000.0;
 
-                    // Smart batching: collect metrics instead of logging every chunk
-                    if let Some(ref batcher) = self.metrics_batcher {
-                        let avg_level = chunk.data.iter().map(|&x| x.abs()).sum::<f32>() / chunk.data.len() as f32;
-                        let duration_ms = chunk.data.len() as f64 / chunk.sample_rate as f64 * 1000.0;
+                batch_audio_metric!(
+                    Some(batcher),
+                    chunk.chunk_id,
+                    chunk.data.len(),
+                    duration_ms,
+                    avg_level
+                );
+            }
 
-                        batch_audio_metric!(
-                            Some(batcher),
-                            chunk.chunk_id,
-                            chunk.data.len(),
-                            duration_ms,
-                            avg_level
-                        );
-                    }
+            // CRITICAL: Log summary only every 200 chunks OR every 60 seconds (99.5% reduction)
+            // This eliminates I/O overhead in the audio processing hot path
+            // Use performance-optimized debug macro that compiles to nothing in release builds
+            if self.processed_chunks % 200 == 0 || self.last_summary_time.elapsed().as_secs() >= 60
+            {
+                perf_debug!(
+                    "Pipeline processed {} chunks, current chunk: {} ({} samples)",
+                    self.processed_chunks,
+                    chunk.chunk_id,
+                    chunk.data.len()
+                );
+                self.last_summary_time = std::time::Instant::now();
+            }
 
-                    // CRITICAL: Log summary only every 200 chunks OR every 60 seconds (99.5% reduction)
-                    // This eliminates I/O overhead in the audio processing hot path
-                    // Use performance-optimized debug macro that compiles to nothing in release builds
-                    if self.processed_chunks % 200 == 0 || self.last_summary_time.elapsed().as_secs() >= 60 {
-                        perf_debug!("Pipeline processed {} chunks, current chunk: {} ({} samples)",
-                                   self.processed_chunks, chunk.chunk_id, chunk.data.len());
-                        self.last_summary_time = std::time::Instant::now();
-                    }
-
-                    // STEP 1: Add raw audio to ring buffer for mixing
-                    // Microphone audio is already normalized at capture level (AudioCapture)
-                    // System audio remains raw
-                    self.ring_buffer.add_samples(chunk.device_type.clone(), chunk.data);
-                    self.ring_buffer.silence_muted_inputs(super::input_controls::state());
-
-                    // STEP 2: Mix audio in fixed windows when both streams have sufficient data
-                    while self.ring_buffer.can_mix() {
-                        if let Some((mut mic_window, mut sys_window)) = self.ring_buffer.extract_window() {
-                            // Also gate queued/buffered samples. Both saved audio
-                            // and VAD/transcription receive this same muted mix.
-                            let inputs = super::input_controls::state();
-                            inputs.apply(&DeviceType::Microphone, &mut mic_window);
-                            inputs.apply(&DeviceType::System, &mut sys_window);
-                            // Simple mixing without aggressive ducking
-                            let mixed_clean = self.mixer.mix_window(&mic_window, &sys_window);
-
-                            // NO POST-GAIN NEEDED: Microphone already normalized by EBU R128 to -23 LUFS
-                            // This is broadcast-standard loudness (Netflix/YouTube/Spotify level)
-                            // System audio at natural levels
-                            // Previous 2x gain was causing excessive limiting/distortion
-                            let mixed_with_gain = mixed_clean;
-
-                            // STEP 3: Send mixed audio for transcription (VAD + Whisper)
-                            match self.vad_processor.process_audio(&mixed_with_gain) {
-                                Ok(speech_segments) => {
-                                    for segment in speech_segments {
-                                        let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
-
-                                        if segment.samples.len() >= 800 {  // Minimum 50ms at 16kHz - matches Parakeet capability
-                                            info!("📤 Sending VAD segment: {:.1}ms, {} samples",
-                                                  duration_ms, segment.samples.len());
-
-                                            let transcription_chunk = AudioChunk {
-                                                data: segment.samples,
-                                                sample_rate: 16000,
-                                                timestamp: segment.start_timestamp_ms / 1000.0,
-                                                chunk_id: self.chunk_id_counter,
-                                                device_type: DeviceType::Microphone,  // Mixed audio
-                                            };
-
-                                            if let Err(e) = self.transcription_sender.send(transcription_chunk) {
-                                                warn!("Failed to send VAD segment: {}", e);
-                                            } else {
-                                                self.chunk_id_counter += 1;
-                                            }
-                                        } else {
-                                            debug!("⏭️ Dropping short VAD segment: {:.1}ms ({} samples < 800)",
-                                                   duration_ms, segment.samples.len());
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    warn!("⚠️ VAD error: {}", e);
-                                }
-                            }
-
-                            // STEP 4: Send mixed audio for recording (WAV file)
-                            if let Some(ref sender) = self.recording_sender_for_mixed {
-                                let recording_chunk = AudioChunk {
-                                    data: mixed_with_gain.clone(),
-                                    sample_rate: self.sample_rate,
-                                    timestamp: chunk.timestamp,
-                                    chunk_id: self.chunk_id_counter,
-                                    device_type: DeviceType::Microphone,  // Mixed audio
-                                };
-                                let _ = sender.send(recording_chunk);
-                            }
-                        }
-                    }
-                }
-                Ok(None) => {
-                    info!("Audio pipeline: sender closed after processing {} chunks", self.processed_chunks);
-                    break;
-                }
-                Err(_) => {
-                    // Timeout - just continue, VAD handles all segmentation
-                    continue;
-                }
+            self.ring_buffer.add_samples(chunk.device_type, chunk.data);
+            self.ring_buffer
+                .silence_muted_inputs(super::input_controls::state());
+            while let Some((mic, system)) = self.ring_buffer.extract_window() {
+                self.process_window(mic, system, last_timestamp).await?;
             }
         }
-
-        // Flush any remaining VAD segments
-        self.flush_remaining_audio()?;
-
-        info!("VAD-driven audio pipeline ended");
+        // Drain partial windows before the last VAD flush. Even a tap on
+        // Stop less than 600 ms after Start should produce a playable file.
+        while let Some((mic, system)) = self
+            .ring_buffer
+            .drain_window(self.ring_buffer.window_size_samples)
+        {
+            self.process_window(mic, system, last_timestamp).await?;
+        }
+        let segments = self.vad_processor.flush()?;
+        for segment in segments {
+            self.queue_speech(segment);
+        }
         Ok(())
     }
 
-    fn flush_remaining_audio(&mut self) -> Result<()> {
-        info!("Flushing remaining audio from pipeline (processed {} chunks)", self.processed_chunks);
-
-        // Flush any remaining audio from VAD processor and send segments to transcription
-        match self.vad_processor.flush() {
-            Ok(final_segments) => {
-                for segment in final_segments {
-                    let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;
-
-                    // Send segments >= 50ms (800 samples at 16kHz) - matches main pipeline filter
-                    if segment.samples.len() >= 800 {
-                        info!("📤 Sending final VAD segment to Whisper: {:.1}ms duration, {} samples",
-                              duration_ms, segment.samples.len());
-
-                        let transcription_chunk = AudioChunk {
-                            data: segment.samples,
-                            sample_rate: 16000,
-                            timestamp: segment.start_timestamp_ms / 1000.0,
-                            chunk_id: self.chunk_id_counter,
-                            device_type: DeviceType::Microphone,
-                        };
-
-                        if let Err(e) = self.transcription_sender.send(transcription_chunk) {
-                            warn!("Failed to send final VAD segment: {}", e);
-                        } else {
-                            self.chunk_id_counter += 1;
-                        }
-                    } else {
-                        info!("⏭️ Skipping short final segment: {:.1}ms ({} samples < 800)",
-                              duration_ms, segment.samples.len());
-                    }
-                }
-            }
-            Err(e) => {
-                warn!("Failed to flush VAD processor: {}", e);
+    async fn process_window(
+        &mut self,
+        mut mic: Vec<f32>,
+        mut system: Vec<f32>,
+        timestamp: f64,
+    ) -> Result<()> {
+        let inputs = super::input_controls::state();
+        inputs.apply(&DeviceType::Microphone, &mut mic);
+        inputs.apply(&DeviceType::System, &mut system);
+        let data = self.mixer.mix_window(&mic, &system);
+        if let Some(sender) = &self.recording_sender_for_mixed {
+            let chunk = AudioChunk {
+                data: data.clone(),
+                sample_rate: self.sample_rate,
+                timestamp,
+                chunk_id: self.processed_chunks,
+                device_type: DeviceType::Microphone,
+            };
+            if sender.send(chunk).await.is_err() {
+                self.recording_sender_for_mixed = None;
+                self.state.warn_writer_failure();
             }
         }
-
+        match self.vad_processor.process_audio(&data) {
+            Ok(segments)=>for segment in segments {self.queue_speech(segment);},
+            Err(e)=>{warn!("Speech detection failed: {e}");self.state.warn_transcript_gap();}
+        }
         Ok(())
+    }
+
+    fn queue_speech(&mut self, segment: super::vad::SpeechSegment) {
+        if segment.samples.len() < 800 {
+            return;
+        }
+        let chunk = AudioChunk {
+            data: segment.samples,
+            sample_rate: 16000,
+            timestamp: segment.start_timestamp_ms / 1000.0,
+            chunk_id: self.chunk_id_counter,
+            device_type: DeviceType::Microphone,
+        };
+        self.chunk_id_counter += 1;
+        if let Err(e) = self.transcription_sender.try_send(chunk) {
+            self.state.warn_transcript_gap();
+            warn!("Live speech queue unavailable: {e}");
+        }
     }
 
 }
@@ -988,7 +886,7 @@ impl AudioPipeline {
 /// Simple audio pipeline manager
 pub struct AudioPipelineManager {
     pipeline_handle: Option<JoinHandle<Result<()>>>,
-    audio_sender: Option<mpsc::UnboundedSender<AudioChunk>>,
+    audio_sender: Option<mpsc::Sender<AudioChunk>>,
 }
 
 impl AudioPipelineManager {
@@ -1003,10 +901,10 @@ impl AudioPipelineManager {
     pub fn start(
         &mut self,
         state: Arc<RecordingState>,
-        transcription_sender: mpsc::UnboundedSender<AudioChunk>,
+        transcription_sender: mpsc::Sender<AudioChunk>,
         target_chunk_duration_ms: u32,
         sample_rate: u32,
-        recording_sender: Option<mpsc::UnboundedSender<AudioChunk>>,
+        recording_sender: Option<mpsc::Sender<AudioChunk>>,
         mic_device_name: String,
         mic_device_kind: super::device_detection::InputDeviceKind,
         system_device_name: String,
@@ -1018,7 +916,7 @@ impl AudioPipelineManager {
         info!("   System Audio: '{}' ({:?})", system_device_name, system_device_kind);
 
         // Create audio processing channel
-        let (audio_sender, audio_receiver) = mpsc::unbounded_channel::<AudioChunk>();
+        let (audio_sender, audio_receiver) = mpsc::channel::<AudioChunk>(2048);
 
 
         // Create and start pipeline with device information for adaptive mixing
@@ -1069,50 +967,9 @@ impl AudioPipelineManager {
         }
     }
 
-    /// Force immediate flush of accumulated audio and stop pipeline
-    /// PERFORMANCE CRITICAL: Eliminates 30+ second shutdown delays
+    /// Capture has stopped and dropped its sender. EOF drains the queue
+    /// and flushes VAD once, including speech still in the final frame.
     pub async fn force_flush_and_stop(&mut self) -> Result<()> {
-        info!("🚀 Force flushing pipeline - processing ALL accumulated audio immediately");
-
-        // If we have a sender, send a special flush signal first
-        if let Some(sender) = &self.audio_sender {
-            // Create a special flush chunk to trigger immediate processing
-            let flush_chunk = AudioChunk {
-                data: vec![], // Empty data signals flush
-                sample_rate: 16000,
-                timestamp: 0.0,
-                chunk_id: u64::MAX, // Special ID to indicate flush
-                device_type: super::recording_state::DeviceType::Microphone,
-            };
-
-            if let Err(e) = sender.send(flush_chunk) {
-                warn!("Failed to send flush signal: {}", e);
-            } else {
-                info!("📤 Sent flush signal to pipeline");
-
-                // PERFORMANCE OPTIMIZATION: Reduced wait time from 50ms to 20ms
-                // Pipeline should process flush signal very quickly
-                tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
-
-                // Send multiple flush signals to ensure the pipeline catches it
-                // This aggressive approach eliminates shutdown delay issues
-                for i in 0..3 {
-                    let additional_flush = AudioChunk {
-                        data: vec![],
-                        sample_rate: 16000,
-                        timestamp: 0.0,
-                        chunk_id: u64::MAX - (i as u64),
-                        device_type: super::recording_state::DeviceType::Microphone,
-                    };
-                    let _ = sender.send(additional_flush);
-                }
-
-                info!("📤 Sent additional flush signals for reliability");
-                tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
-            }
-        }
-
-        // Now stop normally
         self.stop().await
     }
 }
@@ -1142,6 +999,114 @@ mod tests {
         assert_eq!(mixed.len(), count);
         assert!(mixed[..count / 2].iter().all(|x| (*x - 0.2).abs() < 1e-6));
         assert!(mixed[count / 2..].iter().all(|x| (*x - 0.6).abs() < 1e-6));
+    }
+
+    #[test]
+    fn dual_input_waits_for_matching_frames_then_drains_the_tail() {
+        let mut buffer = AudioMixerRingBuffer::new(48000);
+        buffer.dual_input = true;
+        let count = buffer.window_size_samples;
+        buffer.add_samples(DeviceType::Microphone, vec![0.1; count + 70]);
+        assert!(buffer.extract_window().is_none());
+        buffer.add_samples(DeviceType::System, vec![0.3; count + 100]);
+        let (mic, system) = buffer.extract_window().unwrap();
+        assert_eq!(mic.len(), count);
+        assert_eq!(system.len(), count);
+        assert!(buffer.extract_window().is_none());
+        let (mic, system) = buffer.drain_window(count).unwrap();
+        assert_eq!(system.len(), 100);
+        assert_eq!(mic[69], 0.1);
+        assert_eq!(mic[70], 0.0);
+        assert!(buffer.drain_window(count).is_none());
+        buffer.add_samples(DeviceType::Microphone, vec![0.2; 2 * count]);
+        assert!(buffer.extract_window().is_some());
+    }
+
+    #[tokio::test]
+    async fn stop_drains_short_dual_input_recording_at_original_length() {
+        let state = RecordingState::new();
+        state.start_recording().unwrap();
+        let (tx, _speech) = mpsc::channel(1);
+        let (recording, mut saved) = mpsc::channel(2);
+        let mut pipeline = AudioPipelineManager::new();
+        let kind = super::super::device_detection::InputDeviceKind::Unknown;
+        pipeline
+            .start(
+                state.clone(),
+                tx,
+                0,
+                48000,
+                Some(recording),
+                "mic".into(),
+                kind.clone(),
+                "system".into(),
+                kind,
+            )
+            .unwrap();
+        for device_type in [DeviceType::Microphone, DeviceType::System] {
+            state
+                .send_audio_chunk(AudioChunk {
+                    data: vec![0.1; 6000],
+                    sample_rate: 48000,
+                    timestamp: 0.0,
+                    chunk_id: 0,
+                    device_type,
+                })
+                .unwrap();
+        }
+        state.stop_recording();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            pipeline.force_flush_and_stop(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(saved.recv().await.unwrap().data.len(), 6000);
+        assert!(saved.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn audio_writer_failure_never_stops_the_live_pipeline() {
+        let state = RecordingState::new();
+        state.start_recording().unwrap();
+        let errors = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = errors.clone();
+        state.set_error_callback(move |_| {
+            observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let (tx, _speech) = mpsc::channel(1);
+        let (recording, saved) = mpsc::channel(1);
+        drop(saved);
+        let mut pipeline = AudioPipelineManager::new();
+        let kind = super::super::device_detection::InputDeviceKind::Unknown;
+        pipeline
+            .start(
+                state.clone(),
+                tx,
+                0,
+                48000,
+                Some(recording),
+                "mic".into(),
+                kind.clone(),
+                "No System Audio".into(),
+                kind,
+            )
+            .unwrap();
+        for id in 0..3 {
+            state
+                .send_audio_chunk(AudioChunk {
+                    data: vec![0.; 28800],
+                    sample_rate: 48000,
+                    timestamp: 0.0,
+                    chunk_id: id,
+                    device_type: DeviceType::Microphone,
+                })
+                .unwrap();
+        }
+        state.stop_recording();
+        pipeline.stop().await.unwrap();
+        assert_eq!(errors.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

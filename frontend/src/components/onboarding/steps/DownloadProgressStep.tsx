@@ -3,11 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { Check, Download, Loader2, Mic, NotebookPen } from 'lucide-react';
 import { ParakeetAPI, type ParakeetModelInfo } from '@/lib/parakeet';
-import { requestModelActivation } from '@/lib/model-activation';
+import { cancelModelActivation, requestModelActivation } from '@/lib/model-activation';
 import { DEFAULT_PARAKEET_MODEL } from '@/lib/transcription-language-routing';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { TetroBrand } from '@/components/tetro/TetroBrand';
+import styles from './DownloadProgressStep.module.css';
 import { OnboardingContainer } from '../OnboardingContainer';
 import {
   isStarterTranscriptionReady,
@@ -138,6 +138,7 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
 
   const downloadSpeech = async () => {
     setSpeechStatus('downloading');
+    setSpeechProgress(0);
     setSpeechError('');
     try {
       await invoke('whisper_init');
@@ -154,13 +155,15 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
 
   const downloadParakeet = async () => {
     setParakeetStatus('downloading');
+    setParakeetProgress(0);
     setParakeetError('');
     // Switch transcription to it as soon as it finishes, like "Download and use" in Settings.
-    requestModelActivation('parakeet', RECOMMENDED_SPEECH_MODEL);
+    requestModelActivation('parakeet', RECOMMENDED_SPEECH_MODEL, true);
     try {
       await ParakeetAPI.init();
       await ParakeetAPI.downloadModel(RECOMMENDED_SPEECH_MODEL);
     } catch (error) {
+      cancelModelActivation('parakeet', RECOMMENDED_SPEECH_MODEL);
       if (String(error).toLowerCase().includes('cancel')) { setParakeetStatus('idle'); return; }
       setParakeetStatus('error');
       setParakeetError(String(error));
@@ -175,6 +178,7 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
   const downloadNotes = async () => {
     setNotesStatus('downloading');
     setNotesError('');
+    setNotesProgress(0);
     try {
       await invoke('builtin_ai_download_model', { modelName: selectedSummaryModel, selectWhenReady: true });
       const ready = await invoke<boolean>('builtin_ai_is_model_ready', {
@@ -216,8 +220,10 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
   const handleContinue = async () => {
     setFinishing(true);
     try {
-      // Models are optional at this point: people can finish setup now and download later.
-      setWhisperReady(await isStarterTranscriptionReady().catch(() => false));
+      // The starter is required by completeOnboarding. The recommended pair is optional.
+      const ready = await isStarterTranscriptionReady();
+      setWhisperReady(ready);
+      if (!ready) return;
       if (isMac) {
         goNext();
       } else {
@@ -241,87 +247,76 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
 
   return (
     <OnboardingContainer
-      title={<>Choose what <span className="mx-1 inline-flex align-middle"><TetroBrand variant="onboarding" /><span className="sr-only">Tetro</span></span> can do</>}
-      description="Tetro works right away with a built-in speech model. For more accurate transcripts and AI summaries, download the recommended models now or later in Settings."
+      title="Choose your models"
+      description={whisperReady ? "Whisper Tiny is ready to use. Add more models now or later in Settings." : "Download Whisper Tiny to finish setup. The other models are optional."}
       step={2}
       totalSteps={isMac ? 3 : 2}
-      footer={<div className="tetro-setup-footer">
-        {remainingMb > 0 && <Button onClick={downloadRecommended} disabled={finishing} className="w-full h-11 tetro-key tetro-key-amber">
-          <Download className="mr-2 h-4 w-4" aria-hidden="true" />Download recommended ({formatSize(remainingMb)})
-        </Button>}
-        <Button onClick={handleContinue} disabled={finishing} className={`w-full h-11 tetro-key ${remainingMb === 0 ? 'tetro-key-amber' : ''}`}>
-          {finishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-          {allReady ? 'Continue' : downloading && remainingMb === 0 ? 'Continue while it downloads' : 'Continue and set up later'}
+      navigationDisabled={finishing}
+      footer={<>
+        {downloading && <p role="status">Downloads continue in the background.</p>}
+        <Button onClick={handleContinue} disabled={finishing || !whisperReady} className={remainingMb ? 'tetro-key' : 'tetro-key tetro-key-amber'}>
+          {finishing && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {allReady || downloading ? (isMac ? 'Continue' : 'Finish setup') : 'Continue without downloads'}
         </Button>
-        {downloading && <p className="tetro-setup-note">Downloads keep going in the background. You can start using Tetro now.</p>}
-      </div>}
+        {remainingMb > 0 && <Button onClick={downloadRecommended} disabled={finishing} className={whisperReady ? 'tetro-key tetro-key-amber' : 'tetro-key'}>
+          <Download aria-hidden="true" />Download recommended ({formatSize(remainingMb)})
+        </Button>}
+      </>}
     >
-      <div className="mx-auto w-full max-w-lg space-y-2.5">
-        <section className="tetro-setup-card">
-          <div className="flex items-start gap-3">
-            <Mic className="mt-0.5 h-5 w-5 shrink-0 text-[var(--tetro-muted)]" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <h2 className="tetro-setup-title">Written transcript <span>Turns your recording into text</span></h2>
-
-              <div className="tetro-setup-model">
-                <div className="min-w-0 flex-1">
-                  <strong>Whisper Tiny</strong> <span className="tetro-setup-meta">Built in · 74 MB</span>
-                  <small>Works right away. Fast, basic accuracy.</small>
-                </div>
-                {whisperReady ? <span className="tetro-setup-ready"><Check aria-hidden="true" />Ready</span>
-                  : <Button size="sm" className="tetro-key" aria-label="Download Whisper Tiny" onClick={downloadSpeech} disabled={speechStatus === 'downloading'}>
-                    {speechStatus === 'downloading' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Download className="mr-1 h-4 w-4" />}
-                    {speechStatus === 'downloading' ? 'Downloading' : 'Download'}
-                  </Button>}
-              </div>
-              {speechStatus === 'downloading' && <progress className="mt-2 w-full" max={100} value={speechProgress} aria-label="Whisper Tiny download" />}
-              {speechError && <p role="alert" className="mt-2 text-sm text-[var(--tetro-red)]">{speechError}</p>}
-
-              <div className="tetro-setup-model is-recommended">
-                <div className="min-w-0 flex-1">
-                  <strong>Parakeet</strong> <span className="tetro-setup-badge">Recommended</span> <span className="tetro-setup-meta">{formatSize(RECOMMENDED_SPEECH_MB)}</span>
-                  <small>Much more accurate, in real time. 25 languages, including English and Russian; others use Whisper.</small>
-                </div>
-                {parakeetReady ? <span className="tetro-setup-ready"><Check aria-hidden="true" />Ready</span>
-                  : <Button size="sm" className="tetro-key" aria-label="Download Parakeet" onClick={() => void downloadParakeet()} disabled={parakeetBusy}>
-                    {parakeetBusy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Download className="mr-1 h-4 w-4" />}
-                    {parakeetBusy ? `${Math.round(parakeetProgress)}%` : 'Download'}
-                  </Button>}
-              </div>
-              {parakeetBusy && <progress className="mt-2 w-full" max={100} value={parakeetProgress} aria-label="Parakeet download" />}
-              {parakeetError && <p role="alert" className="mt-2 text-sm text-[var(--tetro-red)]">{parakeetError}</p>}
+      <div className={styles.models}>
+        <section>
+          <h2><Mic aria-hidden="true" />Transcription</h2>
+          <div className={styles.model}>
+            <div>
+              <strong>Whisper Tiny</strong> <span className={styles.meta}>{whisperReady ? 'Built in · ' : ''}74 MB</span>
+              <small>Fast transcription with basic accuracy.</small>
             </div>
+            {whisperReady ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
+              : <Button size="sm" className="tetro-key tetro-key-amber" aria-label="Download Whisper Tiny" onClick={downloadSpeech} disabled={speechStatus === 'downloading'}>
+                {speechStatus === 'downloading' ? <Loader2 className="animate-spin" /> : <Download aria-hidden="true" />}
+                {speechStatus === 'downloading' ? 'Downloading' : 'Download'}
+              </Button>}
           </div>
+          {speechStatus === 'downloading' && <progress max={100} value={speechProgress} aria-label="Whisper Tiny download" />}
+          {speechError && <p role="alert">{speechError}</p>}
+
+          <div className={styles.model}>
+            <div>
+              <strong>Parakeet</strong> <span className={styles.badge}>Recommended</span> <span className={styles.meta}>{formatSize(RECOMMENDED_SPEECH_MB)}</span>
+              <small>More accurate live transcripts in 25 languages, including English and Russian.</small>
+            </div>
+            {parakeetReady ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
+              : <Button size="sm" className="tetro-key" aria-label="Download Parakeet" onClick={() => void downloadParakeet()} disabled={parakeetBusy}>
+                {parakeetBusy ? <Loader2 className="animate-spin" /> : <Download aria-hidden="true" />}
+                {parakeetBusy ? `${Math.round(parakeetProgress)}%` : 'Download'}
+              </Button>}
+          </div>
+          {parakeetBusy && <progress max={100} value={parakeetProgress} aria-label="Parakeet download" />}
+          {parakeetError && <p role="alert">{parakeetError}</p>}
         </section>
-
-        <section className="tetro-setup-card">
-          <div className="flex items-start gap-3">
-            <NotebookPen className="mt-0.5 h-5 w-5 shrink-0 text-[var(--tetro-muted)]" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <h2 className="tetro-setup-title">AI summary <span>Needed for summaries and action items</span></h2>
-              <div className="tetro-setup-model">
-                <div className="min-w-0 flex-1">
-                  <strong>{summaryModelName}</strong> <span className="tetro-setup-meta">{formatSize(summaryMb)}</span>
-                  <small>Multilingual. Runs on your device and works offline.</small>
-                </div>
-                {summaryModelDownloaded ? <span className="tetro-setup-ready"><Check aria-hidden="true" />Ready</span>
-                  : notesStatus === 'paused' ? <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={deletePartialNotes}>Delete</Button>
-                    <Button size="sm" className="tetro-key" onClick={downloadNotes}>Resume</Button>
-                  </div>
-                  : <div className="flex gap-2">
-                    <Button size="sm" className="tetro-key" aria-label="Download for summaries" onClick={downloadNotes} disabled={notesBusy}>
-                      {notesBusy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Download className="mr-1 h-4 w-4" />}
-                      {notesStatus === 'cancelling' ? 'Stopping…' : notesStatus === 'downloading' ? `${Math.round(notesProgress)}%` : 'Download'}
-                    </Button>
-                    {notesStatus === 'downloading' && <Button variant="outline" size="sm" onClick={cancelNotes}>Cancel</Button>}
-                  </div>}
-              </div>
-              {notesStatus === 'paused' && <p className="mt-2 text-sm text-[var(--tetro-muted)]">Paused · {notesPartialMb} MiB kept on this device.</p>}
-              {notesStatus === 'downloading' && <progress className="mt-2 w-full" max={100} value={notesProgress} aria-label="Summary model download" />}
-              {notesError && <p role="alert" className="mt-2 text-sm text-[var(--tetro-red)]">{notesError}</p>}
+        <section>
+          <h2><NotebookPen aria-hidden="true" />Summaries and action items</h2>
+          <div className={styles.model}>
+            <div>
+              <strong>{summaryModelName}</strong> <span className={styles.meta}>{formatSize(summaryMb)}</span>
+              <small>Write summaries on your device in multiple languages.</small>
             </div>
+            {summaryModelDownloaded ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
+              : notesStatus === 'paused' ? <div className="flex gap-2">
+                <Button className="tetro-key tetro-danger" size="sm" aria-label="Delete partial summary download" onClick={deletePartialNotes}>Delete</Button>
+                <Button size="sm" className="tetro-key" onClick={downloadNotes}>Resume</Button>
+              </div>
+              : <div className="flex gap-2">
+                <Button size="sm" className="tetro-key" aria-label="Download for summaries" onClick={downloadNotes} disabled={notesBusy}>
+                  {notesBusy ? <Loader2 className="animate-spin" /> : <Download aria-hidden="true" />}
+                  {notesStatus === 'cancelling' ? 'Stopping…' : notesStatus === 'downloading' ? `${Math.round(notesProgress)}%` : 'Download'}
+                </Button>
+                {notesStatus === 'downloading' && <Button className="tetro-key" size="sm" onClick={cancelNotes}>Cancel</Button>}
+              </div>}
           </div>
+          {notesStatus === 'paused' && <p role="status">Paused · {notesPartialMb} MiB kept on this device.</p>}
+          {notesStatus === 'downloading' && <progress max={100} value={notesProgress} aria-label="Summary model download" />}
+          {notesError && <p role="alert">{notesError}</p>}
         </section>
       </div>
     </OnboardingContainer>

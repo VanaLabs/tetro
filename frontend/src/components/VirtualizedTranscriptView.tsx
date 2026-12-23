@@ -1,22 +1,25 @@
 'use client';
 
+import { formatRecordingTime } from '@/lib/recording-time';
 import { readTranscriptDraft, keepTranscriptDraft, discardTranscriptDraft } from '@/lib/transcript-draft';
 import { SpeakerTag } from '@/components/tetro/Speakers';
 import { Pencil } from 'lucide-react';
 import { Highlighted, type FindState } from '@/components/tetro/TranscriptFind';
 import { usePlayback } from '@/components/tetro/MeetingPlayer';
-import { useCallback, useRef, useReducer, startTransition, useEffect, useState, memo, useMemo } from "react";
+import { useLayoutEffect, useRef, useReducer, startTransition, useEffect, useState, memo, useMemo } from "react";
+import { restoreTranscriptPosition, type TranscriptPosition } from '@/lib/transcript-position';
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useAutoScroll } from "@/hooks/useAutoScroll";
 import { useTranscriptStreaming } from "@/hooks/useTranscriptStreaming";
 import { ConfidenceIndicator } from "./ConfidenceIndicator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { TranscriptSegmentData } from "@/types";
 
 export interface VirtualizedTranscriptViewProps {
     editedLines?: Record<string, boolean>;
     emptyState?: React.ReactNode;
+    initialPosition?: TranscriptPosition;
     /** Transcript segments to display */
     segments: TranscriptSegmentData[];
     /** Whether recording is in progress */
@@ -47,23 +50,12 @@ export interface VirtualizedTranscriptViewProps {
     onEditSegment?: (id: string, text: string) => Promise<void>;
     /** Marked moments, in seconds; the line playing at each gets a ◆. */
     marks?: number[];
-    /** Beta: show speaker names where the speaker changes. */
+    /** Beta: keep the speaker visible when jumping to any line. */
     speakerLabels?: { meetingId: string; onRenamed: () => Promise<void> | void };
 }
 
 // Threshold for enabling virtualization (below this, use simple rendering)
 const VIRTUALIZATION_THRESHOLD = 10;
-
-// Helper function to format seconds as recording-relative time [MM:SS]
-function formatRecordingTime(seconds: number | undefined): string {
-    if (seconds === undefined) return '--:--';
-
-    const totalSeconds = Math.floor(seconds);
-    const minutes = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-
-    return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-}
 
 // Helper function to remove filler words and repetitions
 function cleanStopWords(text: string): string {
@@ -93,6 +85,8 @@ const TranscriptSegment = memo(function TranscriptSegment({
     onEdit,
     isMarked = false,
     edited = false,
+    speaker,
+    speakerLabels,
     needsReview = false,
 }: {
     id: string;
@@ -108,6 +102,8 @@ const TranscriptSegment = memo(function TranscriptSegment({
     onEdit?: (id: string, text: string) => Promise<void>;
     isMarked?: boolean;
     edited?: boolean;
+    speaker?: string | null;
+    speakerLabels?: VirtualizedTranscriptViewProps['speakerLabels'];
     needsReview?: boolean;
 }) {
     const displayText = text.trim() === '' ? '[Silence]' : text;
@@ -135,20 +131,26 @@ const TranscriptSegment = memo(function TranscriptSegment({
     };
 
     return (
-        <div id={`segment-${id}`} data-user-edited={edited} className={`tetro-line mb-3 ${isActive ? 'is-playing' : ''} ${onSeek ? 'is-seekable' : ''} ${isMarked ? 'is-marked' : ''}`}>
+        <div id={`segment-${id}`} data-seconds={timestamp} data-user-edited={edited} className={`tetro-line mb-3 ${isActive ? 'is-playing' : ''} ${onSeek ? 'is-seekable' : ''} ${isMarked ? 'is-marked' : ''}`}>
             <div className="flex items-start gap-2">
+                <div className="tetro-line-meta">
+                {speaker && speakerLabels && <SpeakerTag name={speaker} {...speakerLabels} />}
+                {showConfidence && confidence != null && confidence < .7 && (
+                    <span className="tetro-low-confidence" role="img" aria-label="Low transcription confidence" />
+                )}
                 <Tooltip>
                     <TooltipTrigger asChild>
                         {onSeek
                             ? <button type="button" className="tetro-stamp" onClick={() => onSeek(timestamp)} aria-label={`Play from ${stamp}`}>{stamp}</button>
                             : <span className="tetro-stamp">{stamp}</span>}
                     </TooltipTrigger>
-                    {confidence !== undefined && showConfidence && (
+                    {confidence != null && showConfidence && (
                         <TooltipContent>
                             <ConfidenceIndicator confidence={confidence} showIndicator={showConfidence} />
                         </TooltipContent>
                     )}
                 </Tooltip>
+                </div>
                 <div className="flex-1" onClick={editing ? undefined : playFromText} onDoubleClick={editing ? undefined : startEdit}>
                     {editing ? (
                         <div><textarea
@@ -178,6 +180,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
 
 export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps> = ({
     emptyState,
+    initialPosition,
     editedLines,
     segments,
     isRecording = false,
@@ -218,6 +221,23 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         },
     });
 
+    const pendingPosition = useRef(initialPosition);
+    useLayoutEffect(() => {
+        const position = pendingPosition.current;
+        const view = scrollRef.current;
+        if (!position || !view || !segments.length) return;
+        const index = position.bottom ? segments.length - 1 : segments.findIndex(line => line.timestamp === position.seconds);
+        if (index >= 0 && segments.length >= VIRTUALIZATION_THRESHOLD) {
+            virtualizer.scrollToIndex(index, { align: position.bottom ? 'end' : 'start' });
+        }
+        // Let the virtualizer measure wrapped rows in the narrower pane.
+        const frame = requestAnimationFrame(() => {
+            restoreTranscriptPosition(view, position);
+            pendingPosition.current = undefined;
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [segments, virtualizer]);
+
     // Custom hook for auto-scrolling (supports both virtualized and non-virtualized)
     useAutoScroll({
         scrollRef,
@@ -229,11 +249,11 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
         disableAutoScroll,
     });
 
-    // Streaming text effect hook (typewriter animation for new transcripts)
+    const reducedMotion = useReducedMotion();
     const { streamingSegmentId, getDisplayText } = useTranscriptStreaming(
         segments,
         isRecording,
-        enableStreaming
+        enableStreaming && !reducedMotion
     );
 
     // Infinite scroll: IntersectionObserver to trigger loading more
@@ -330,14 +350,13 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
             {segments.length === 0 ? (
                 // Empty state
                 <motion.div
-                    initial={{ opacity: 0 }}
+                    initial={reducedMotion ? false : { opacity: 0 }}
                     animate={{ opacity: 1 }}
                     className="tetro-transcript-empty text-center text-gray-500 mt-8"
                 >
                     {isRecording ? (
                         <>
-                            <div className="tetro-ready tetro-listening" data-paused={isPaused || undefined}>
-                                <span className="tetro-listening-dot" aria-hidden="true" />
+                            <div className="tetro-ready tetro-listening" role="status">
                                 <p className="tetro-ready-title">{isPaused ? 'Recording paused' : 'Listening…'}</p>
                                 <p className="tetro-ready-sub">{isPaused ? 'Press Resume to keep recording.' : 'Words appear here as people speak.'}</p>
                             </div>
@@ -376,8 +395,8 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                                         transform: `translateY(${virtualRow.start}px)`,
                                     }}
                                 >
-                                    {speakerLabels && segment.speaker && segment.speaker !== segments[virtualRow.index - 1]?.speaker && <SpeakerTag name={segment.speaker} meetingId={speakerLabels.meetingId} onRenamed={speakerLabels.onRenamed} />}
                                     <TranscriptSegment
+                                        speaker={segment.speaker} speakerLabels={speakerLabels}
                                         id={segment.id}
                                         timestamp={segment.timestamp}
                                         text={getDisplayText(segment)}
@@ -414,35 +433,23 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                         </div>
                     )}
 
-                    {/* Listening indicator when recording */}
-                    {!isStopping && isRecording && !isPaused && !isProcessing && segments.length > 0 && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="flex items-center gap-2 mt-4 text-gray-500"
-                        >
-                            <div className="w-2 h-2 bg-[var(--tetro-accent)] rounded-full animate-pulse"></div>
-                            <span className="text-sm">Listening...</span>
-                        </motion.div>
-                    )}
                 </>
             ) : (
                 // Simple rendering for small lists (better animations)
                 <>
                     <div className="space-y-1">
-                        {segments.map((segment, segmentIndex) => {
+                        {segments.map((segment) => {
                             const isStreaming = streamingSegmentId === segment.id;
 
                             return (
                                 <motion.div
                                     key={segment.id}
-                                    initial={{ opacity: 0, y: 5 }}
+                                    initial={reducedMotion ? false : { opacity: 0, y: 5 }}
                                     animate={{ opacity: 1, y: 0 }}
                                     transition={{ duration: 0.15 }}
                                 >
-                                    {speakerLabels && segment.speaker && segment.speaker !== segments[segmentIndex - 1]?.speaker && <SpeakerTag name={segment.speaker} meetingId={speakerLabels.meetingId} onRenamed={speakerLabels.onRenamed} />}
                                     <TranscriptSegment
+                                        speaker={segment.speaker} speakerLabels={speakerLabels}
                                         id={segment.id}
                                         timestamp={segment.timestamp}
                                         text={getDisplayText(segment)}
@@ -479,19 +486,10 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                         </div>
                     )}
 
-                    {/* Listening indicator when recording */}
-                    {!isStopping && isRecording && !isPaused && !isProcessing && segments.length > 0 && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="flex items-center gap-2 mt-4 text-gray-500"
-                        >
-                            <div className="w-2 h-2 bg-[var(--tetro-accent)] rounded-full animate-pulse"></div>
-                            <span className="text-sm">Listening...</span>
-                        </motion.div>
-                    )}
                 </>
+            )}
+            {!enableStreaming && !isStopping && isRecording && !isPaused && !isProcessing && segments.length > 0 && (
+                <div className="mt-4 text-sm text-muted-foreground" role="status">Listening…</div>
             )}
             </div>
         </div>

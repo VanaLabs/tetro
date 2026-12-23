@@ -19,6 +19,31 @@
     "size": 2740937888,
     "source": "https://huggingface.co/Vana-Labs/llm-qwen/resolve/3293c8243318b323ff27ea8b2e8d35d1001a1197/Qwen3.5-4B-Q4_K_M.gguf"
   },
+  "stt-cohere-nano-multilingual/config.json": {
+    "sha256": "947c9c467df2d2a8f040f8efa0e9662618e6cdbcd0f603b925a8b1e47c32a967",
+    "size": 2269,
+    "source": "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6/config.json"
+  },
+  "stt-cohere-nano-multilingual/decoder.int8.onnx": {
+    "sha256": "64dee6bb75c340d294da59b89c5ac88fec17b88b7ed43b5a83605cee4c73237e",
+    "size": 143215704,
+    "source": "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6/decoder.int8.onnx"
+  },
+  "stt-cohere-nano-multilingual/encoder.int8.onnx": {
+    "sha256": "38a7cd8802a51c08451a54347ff0665339ddacadbf33dd6ab247f5a7c6c174f0",
+    "size": 791576648,
+    "source": "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6/encoder.int8.onnx"
+  },
+  "stt-cohere-nano-multilingual/preprocessor.onnx": {
+    "sha256": "38f40e84eb20aa102ea841b5ad8d7d94b716431bbf6c86516f9c5fe874ec0700",
+    "size": 1194434,
+    "source": "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6/preprocessor.onnx"
+  },
+  "stt-cohere-nano-multilingual/vocab.txt": {
+    "sha256": "590148624a543024d28807f556075b1a1f25c1a1d742e306abfb723055519626",
+    "size": 120238,
+    "source": "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6/vocab.txt"
+  },
   "stt-fastconformer-armenian/decoder_joint-model.int8.onnx": {
     "sha256": "a1e80fa555db080211eb16a8294e341860946fe737a1d3b21521161aab6f89d4",
     "size": 5364683,

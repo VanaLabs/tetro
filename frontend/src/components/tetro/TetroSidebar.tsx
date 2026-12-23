@@ -1,10 +1,13 @@
 'use client';
 
+import { recordingDuration } from '@/lib/recording-time';
+import { createPortal } from 'react-dom';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { textUpdated, TRASH_UPDATED } from '@/lib/meeting-edits';
-import { BookOpen, CircleHelp, History, ListChecks, X, Info, Moon, Pencil, Search, Settings, Sun, Trash2, Upload } from 'lucide-react';
+import { AudioLines, MoreHorizontal, BookOpen, CircleHelp, History, ListChecks, X, Info, Moon, Pencil, Search, Settings, Sun, Trash2, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useSidebar, type CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -46,11 +49,8 @@ export default function TetroSidebar() {
   const [track, setTrack] = useState({ top: 200, bottom: 500, visible: false });
 
   useEffect(() => {
-    const timeout = setTimeout(() => { void searchTranscripts(query); }, 180);
-    return () => clearTimeout(timeout);
-    // searchTranscripts is supplied by the legacy context and changes on render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+    void searchTranscripts(query);
+  }, [query, searchTranscripts]);
   useEffect(() => {
     const nav = library.current, shell = sidebar.current;
     if (!nav || !shell) return;
@@ -94,18 +94,35 @@ export default function TetroSidebar() {
     finally { setBusy(false); }
   };
   const visibleMeetings = query.trim() ? searchResults : meetings;
-  if (isCollapsed) return null;
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setActionsSlot(document.getElementById('tetro-meeting-actions')); }, []);
+  // The sidebar can still hold the previous meeting while the new one loads.
+  const routeId = actionsSlot && pathname === '/meeting-details' && new URLSearchParams(window.location.search).get('id');
+  const selected = routeId && routeId === currentMeeting?.id && meetings.find(m => m.id === routeId);
+  const renameMeeting = (meeting: CurrentMeeting) => { setEdit(meeting); setTitle(meeting.title); };
+  const confirmRemoval = (meeting: CurrentMeeting) => {
+    setRemoveParts({ transcript: true, summary: true, audio: true });
+    setRemove(meeting);
+  };
 
-  return <aside ref={sidebar} className="tetro-sidebar" style={{ width: sidebarWidth }}>
+  return <>
+    {selected && actionsSlot && createPortal(
+      <DropdownMenu key={selected.id} modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button className="tetro-key" aria-label="Meeting actions" title="Meeting actions"><MoreHorizontal /></button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="tetro-summary-menu" align="end" collisionPadding={8}>
+          <DropdownMenuItem onSelect={() => renameMeeting(selected)}><Pencil className="mr-2 h-4 w-4" />Rename meeting</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => confirmRemoval(selected)}><Trash2 className="mr-2 h-4 w-4" />Move to Trash</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>, actionsSlot)}
+    {!isCollapsed && <aside ref={sidebar} className="tetro-sidebar" style={{ width: sidebarWidth }}>
     <div className="tetro-brand"><Link href="/" aria-label="Tetro home" className="tetro-brand-home"><TetroLiveBrand /></Link></div>
     <div className="tetro-navigation">
       <div className="tetro-new-row">
         <button className="tetro-new" data-live={isRecording || undefined} onClick={() => { router.push('/'); }}><span className="tetro-glyph-rec" aria-hidden="true" />{isRecording ? 'Recording' : 'New recording'}</button>
         <button className="tetro-new tetro-new-import" onClick={() => openImportDialog()} aria-label="Import audio" title="Import an audio or video file"><Upload /></button>
       </div>
-      <button className={pathname === '/templates' ? 'selected' : ''} onClick={() => router.push('/templates')}><BookOpen />Templates</button>
-      <button className={pathname === '/action-items' ? 'selected' : ''} onClick={() => router.push('/action-items')}><ListChecks />Action items</button>
-      <button className={pathname === '/trash' ? 'selected' : ''} onClick={() => router.push('/trash')}><Trash2 />Trash</button>
     </div>
     <div className="tetro-search-wrap">
       <label className="tetro-search"><Search /><input ref={searchInput} aria-label="Search meetings, summaries and transcripts" placeholder="Search meetings…" value={query}
@@ -118,12 +135,17 @@ export default function TetroSidebar() {
         {recentSearches.map(r => <button key={r} type="button" role="option" aria-selected={false} onMouseDown={e => e.preventDefault()} onClick={() => setQuery(r)}><History aria-hidden="true" />{r}</button>)}
       </div>}
     </div>
+    <div className="tetro-navigation tetro-links">
+      <button className={pathname === '/templates' ? 'selected' : ''} onClick={() => router.push('/templates')}><BookOpen />Templates</button>
+      <button className={pathname === '/action-items' ? 'selected' : ''} onClick={() => router.push('/action-items')}><ListChecks />Action items</button>
+      <button className={pathname === '/trash' ? 'selected' : ''} onClick={() => router.push('/trash')}><Trash2 />Trash</button>
+    </div>
     {query && <div className="tetro-library-label">{isSearching ? 'Searching…' : 'Search results'}</div>}
     {libraryError && <p role="alert" className="tetro-library-error">{libraryError} <button className="tetro-link" onClick={() => void refetchMeetings()}>Retry</button></p>}
     <nav ref={library} className="tetro-library" aria-label="Meetings">
       {visibleMeetings.map((meeting, index) => <Fragment key={meeting.id}>{!query.trim() && dayLabel(meeting, visibleMeetings[index - 1]) && <div className="tetro-day-label">{dayLabel(meeting, visibleMeetings[index - 1])}</div>}<div className={`tetro-meeting ${currentMeeting?.id === meeting.id && pathname === '/meeting-details' ? 'selected' : ''}`}>
-        <button className="tetro-meeting-open" onClick={() => { if (query.trim()) rememberSearch(query); router.push(`/meeting-details?id=${encodeURIComponent(meeting.id)}${query.trim() && 'source' in meeting && meeting.source !== 'title' ? `&q=${encodeURIComponent(query.trim())}` : ''}`); }}><span title={meeting.title}>{meeting.title}</span>{'created_at' in meeting && meeting.created_at ? <small>{meetingMeta(meeting as CurrentMeeting, !!query.trim())}</small> : null}{'source' in meeting && meeting.source && meeting.source !== 'title' && <small className="tetro-search-where">{meeting.source === 'notes' ? 'In summary' : `In transcript${typeof meeting.audio_time === 'number' ? ` at ${Math.floor(meeting.audio_time / 60).toString().padStart(2, '0')}:${Math.floor(meeting.audio_time % 60).toString().padStart(2, '0')}` : ''}`}</small>}{'matchContext' in meeting && meeting.matchContext && <small className="tetro-search-match"><Highlighted text={meeting.matchContext} query={query} /></small>}</button>
-        <div className="tetro-meeting-actions"><button title={`Rename ${meeting.title}`} aria-label={`Rename ${meeting.title}`} onClick={() => { setEdit(meeting); setTitle(meeting.title); }}><Pencil /></button><button title={`Delete ${meeting.title}`} aria-label={`Delete ${meeting.title}`} onClick={() => { setRemoveParts({ transcript: true, summary: true, audio: true }); setRemove(meeting); }}><Trash2 /></button></div>
+        <button className="tetro-meeting-open" onClick={() => { if (query.trim()) rememberSearch(query); router.push(`/meeting-details?id=${encodeURIComponent(meeting.id)}${query.trim() && 'source' in meeting && meeting.source !== 'title' ? `&q=${encodeURIComponent(query.trim())}` : ''}`); }}><AudioLines className="tetro-wave" aria-hidden="true" /><span title={meeting.title}>{meeting.title}</span>{'created_at' in meeting && meeting.created_at ? <small>{meetingMeta(meeting as CurrentMeeting, !!query.trim())}</small> : null}{'source' in meeting && meeting.source && meeting.source !== 'title' && <small className="tetro-search-where">{meeting.source === 'notes' ? 'In summary' : `In transcript${typeof meeting.audio_time === 'number' ? ` at ${Math.floor(meeting.audio_time / 60).toString().padStart(2, '0')}:${Math.floor(meeting.audio_time % 60).toString().padStart(2, '0')}` : ''}`}</small>}{'matchContext' in meeting && meeting.matchContext && <small className="tetro-search-match"><Highlighted text={meeting.matchContext} query={query} /></small>}</button>
+        <div className="tetro-meeting-actions"><button title={`Rename ${meeting.title}`} aria-label={`Rename ${meeting.title}`} onClick={() => renameMeeting(meeting)}><Pencil /></button><button title={`Delete ${meeting.title}`} aria-label={`Delete ${meeting.title}`} onClick={() => confirmRemoval(meeting)}><Trash2 /></button></div>
       </div></Fragment>)}
       {!visibleMeetings.length && <p className="tetro-library-empty">{query ? (isSearching ? 'Searching…' : `Nothing matches “${query.trim()}” in titles, summaries or transcripts.`) : 'Your recordings and imports will appear here.'}</p>}
     </nav>
@@ -140,6 +162,7 @@ export default function TetroSidebar() {
       <div {...resizeHandle} role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={200} aria-valuemax={420} aria-valuenow={sidebarWidth} tabIndex={0} className="tetro-resize-grip" onKeyDown={event => { const step = event.shiftKey ? 24 : 8; if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setSidebarWidth(sidebarWidth + (event.key === 'ArrowLeft' ? -step : step)); } if (event.key === 'Enter') toggleCollapse(); if (event.key === 'Home') setSidebarWidth(200); if (event.key === 'End') setSidebarWidth(420); }} />
     </div>
 
+    </aside>}
     <Dialog open={!!edit} onOpenChange={open => { if (!open && !busy) setEdit(null); }}><DialogContent><DialogTitle>Rename meeting</DialogTitle><DialogDescription>Change the title shown in your library.</DialogDescription><form onSubmit={e => { e.preventDefault(); void saveTitle(); }} className="tetro-dialog-form"><input aria-label="Meeting title" value={title} onChange={e => setTitle(e.target.value)} autoFocus /><button className="tetro-primary" disabled={busy || !title.trim()}>{busy ? 'Saving…' : 'Save title'}</button></form></DialogContent></Dialog>
     {remove && <Dialog open onOpenChange={open => { if (!open && !busy) setRemove(null); }}><DialogContent>
       <DialogTitle>Move to Trash?</DialogTitle><DialogDescription>“{remove?.title}” can be restored from Trash.</DialogDescription>
@@ -149,7 +172,7 @@ export default function TetroSidebar() {
       </details>
       <div className="tetro-dialog-actions"><button onClick={() => setRemove(null)} disabled={busy}>Cancel</button><button className="tetro-danger" onClick={() => void deleteMeeting()} disabled={busy || !Object.values(removeParts).some(Boolean)}>{busy ? 'Moving…' : 'Move to Trash'}</button></div>
     </DialogContent></Dialog>}
-  </aside>;
+  </>;
 }
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -180,6 +203,6 @@ function meetingMeta(meeting: CurrentMeeting, withDay: boolean) {
   const at = new Date(meeting.created_at as string);
   const parts = [withDay ? `${dayName(at)}, ${at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })];
   const d = meeting.duration_seconds;
-  if (d && d > 0) parts.push(d < 60 ? '<1 min' : d < 3600 ? `${Math.round(d / 60)} min` : `${Math.floor(d / 3600)} h ${Math.round((d % 3600) / 60)} min`);
+  if (d && d > 0) parts.push(recordingDuration(d, '<1 min'));
   return parts.join(' · ');
 }

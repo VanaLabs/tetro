@@ -3,6 +3,7 @@ const PARAKEET_NAMES: Record<string, string> = {
   'stt-parakeet-multilingual': 'Multilingual · Parakeet TDT 0.6B v3 · INT8',
   'stt-parakeet-english': 'English · Parakeet TDT 0.6B v2 · INT8',
   'stt-fastconformer-armenian': 'Armenian · NVIDIA FastConformer · INT8',
+  'stt-cohere-nano-multilingual': 'Multilingual · Cohere Transcribe 2 Nano · INT8',
 };
 
 const WHISPER_NAMES: Record<string, string> = {

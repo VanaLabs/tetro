@@ -2,6 +2,9 @@ import React from 'react';
 import { afterEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+const goNext = mock(() => {});
+let whisperReady = false;
+let verified = true;
 const downloads: Array<{ command: string; modelName: string; selectWhenReady?: boolean }> = [];
 mock.module('@tauri-apps/api/core', () => ({
   invoke: async (command: string, args?: { modelName?: string; selectWhenReady?: boolean }) => {
@@ -13,15 +16,15 @@ mock.module('@tauri-apps/api/core', () => ({
 mock.module('@tauri-apps/api/event', () => ({ listen: async () => () => {}, emit: async () => {} }));
 mock.module('@tauri-apps/plugin-os', () => ({ platform: () => 'macos' }));
 mock.module('../../src/components/onboarding/OnboardingContainer', () => ({
-  OnboardingContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  OnboardingContainer: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div>,
 }));
 mock.module('../../src/contexts/OnboardingContext', () => ({
   STARTER_TRANSCRIPTION_MODEL: 'tiny',
-  isStarterTranscriptionReady: async () => true,
+  isStarterTranscriptionReady: async () => verified,
   useOnboarding: () => ({
-    goNext: () => {},
-    whisperReady: false,
-    setWhisperReady: () => {},
+    goNext,
+    whisperReady,
+    setWhisperReady: (ready: boolean) => { whisperReady = ready; },
     summaryModelDownloaded: false,
     setSummaryModelDownloaded: () => {},
     selectedSummaryModel: 'qwen3.5:2b',
@@ -38,6 +41,9 @@ const button = (label: string) => view.root.findAllByType('button').find((item) 
 afterEach(async () => {
   await act(async () => view?.unmount());
   downloads.length = 0;
+  goNext.mockClear();
+  whisperReady = false;
+  verified = true;
 });
 
 test('opening setup never downloads models; each explicit button chooses only the smallest model', async () => {
@@ -55,4 +61,25 @@ test('opening setup never downloads models; each explicit button chooses only th
 
   await act(async () => button('Download Parakeet').props.onClick());
   expect(downloads.at(-1)).toEqual({ command: 'parakeet_download_model', modelName: 'stt-parakeet-multilingual', selectWhenReady: undefined });
+});
+
+test('setup can continue with just the bundled starter and no optional downloads', async () => {
+  whisperReady = true;
+  await act(async () => { view = create(<DownloadProgressStep isMac />); });
+  const proceed = button('Continue without downloads');
+  expect(proceed.props.disabled).toBe(false);
+  await act(async () => proceed.props.onClick());
+  expect(goNext).toHaveBeenCalledTimes(1);
+  expect(downloads).toEqual([]);
+});
+
+test('a missing starter keeps the user on the step that can restore it', async () => {
+  whisperReady = true;
+  verified = false;
+  await act(async () => { view = create(<DownloadProgressStep isMac />); });
+  await act(async () => button('Continue without downloads').props.onClick());
+  expect(goNext).not.toHaveBeenCalled();
+  expect(button('Continue without downloads').props.disabled).toBe(true);
+  expect(button('Download Whisper Tiny').props.disabled).toBe(false);
+  expect(downloads).toEqual([]);
 });

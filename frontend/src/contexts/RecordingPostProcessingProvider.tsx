@@ -8,6 +8,14 @@ import { RecordingStatus, useRecordingState } from './RecordingStateContext';
 import { listen } from '@tauri-apps/api/event';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
 
+const StopContext = React.createContext<ReturnType<typeof useRecordingStop> | null>(null);
+
+export function useRecordingPostProcessing() {
+  const stop = React.useContext(StopContext);
+  if (!stop) throw new Error('RecordingPostProcessingProvider is missing');
+  return stop;
+}
+
 /**
  * RecordingPostProcessingProvider
  *
@@ -30,7 +38,8 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
   const quitAfterSave = useRef(false);
   useEffect(() => {
     const off = listen<string>('tetro-file-sync-error', event => toast.warning(event.payload));
-    return () => { void off.then(fn => fn()); };
+    const offRecording = listen<string>('recording-error', event => toast.error(event.payload, { id: `recording-error-${event.payload}`, duration: 10000 }));
+    return () => { void off.then(fn => fn()); void offRecording.then(fn => fn()); };
   }, []);
   useEffect(() => {
     const off = listen<{ pendingSave: boolean }>('tetro-quit-requested', async event => {
@@ -65,9 +74,8 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
   const setIsRecording = () => { };
   const setIsRecordingDisabled = () => { };
 
-  const {
-    handleRecordingStop,
-  } = useRecordingStop(setIsRecording, setIsRecordingDisabled);
+  const stop = useRecordingStop(setIsRecording, setIsRecordingDisabled);
+  const { handleRecordingStop } = stop;
 
   const stopHandler = useRef(handleRecordingStop);
   stopHandler.current = handleRecordingStop;
@@ -104,7 +112,7 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
     };
   }, []);
 
-  return <>{children}<Dialog open={quitOpen} onOpenChange={open => { if (!quitting) setQuitOpen(open); }}><DialogContent>
+  return <StopContext.Provider value={stop}>{children}<Dialog open={quitOpen} onOpenChange={open => { if (!quitting) setQuitOpen(open); }}><DialogContent>
     <DialogTitle>{quitting ? 'Saving before quitting…' : 'Save this recording before quitting?'}</DialogTitle>
     <DialogDescription>{quitting ? 'Tetro will close after your audio, transcript and important moments are saved.' : 'Your recording is still open. Stop and save it, or keep Tetro open.'}</DialogDescription>
     {quitError && <p role="alert">{quitError}</p>}
@@ -112,5 +120,5 @@ export function RecordingPostProcessingProvider({ children }: { children: React.
       <button disabled={quitting} onClick={() => setQuitOpen(false)}>{recording.isRecording ? 'Keep recording' : 'Keep Tetro open'}</button>
       <button className="tetro-key tetro-key-amber" disabled={quitting} onClick={() => void stopAndQuit()}>{quitting ? 'Saving…' : 'Stop and save'}</button>
     </div>
-  </DialogContent></Dialog></>;
+  </DialogContent></Dialog></StopContext.Provider>;
 }

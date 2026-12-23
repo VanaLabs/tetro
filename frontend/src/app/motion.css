@@ -1,0 +1,111 @@
+.tetro-import-processing .tetro-speech { width:min(236px, 36vh, 100%); margin:0 auto 12px; }
+.tetro-import-processing { font-variant-numeric:tabular-nums; }
+.tetro-speech-bar { transform-box:fill-box; transform-origin:center; }
+.tetro-speech-line { stroke-dasharray:1; }
+
+.tetro-divider-origin { display:none; }
+
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes speech-pulse {
+    0%,100% { transform:scaleY(.52); opacity:.65; }
+    44% { transform:scaleY(1.1); opacity:1; }
+    74% { transform:scaleY(.8); }
+  }
+  @keyframes speech-write {
+    0% { stroke-dashoffset:.93; opacity:.32; }
+    34%,72% { stroke-dashoffset:0; opacity:1; }
+    96%,100% { stroke-dashoffset:0; opacity:.18; }
+  }
+  @keyframes speech-scan { 0%,100% { opacity:.45; } 50% { opacity:1; } }
+  .tetro-speech-bar { animation:speech-pulse 1.18s ease-in-out infinite; }
+  .tetro-speech-cursor { animation:speech-scan 1.18s ease-in-out infinite; }
+  .tetro-speech-line { animation:speech-write 2.66s cubic-bezier(.28,.05,.19,1) infinite; }
+
+  /* Keep placement transforms owned by the dialog or floating menu. */
+  @keyframes surface-in { from { opacity:0; scale:.976; translate:0 4px; } }
+  @keyframes surface-out { to { opacity:0; scale:.985; translate:0 2px; } }
+  @keyframes pane-in { from { opacity:0; translate:0 5px; } }
+  :is([role=menu],[role=listbox],[data-radix-popper-content-wrapper] > [data-side]) {
+    transform-origin:var(--radix-popper-transform-origin,center top);
+  }
+  :is(.tetro-modal,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-radix-popper-content-wrapper] > [data-side])[data-state=open] {
+    animation:surface-in .17s cubic-bezier(.17,.76,.26,1) backwards;
+  }
+  :is(.tetro-modal,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-radix-popper-content-wrapper] > [data-side])[data-state=closed] {
+    animation:surface-out .105s ease-in forwards;
+  }
+  :is(.tetro-modal-overlay,[role=tooltip]) { animation-duration:.13s; }
+  .tetro-settings [role=tabpanel][data-state=active],.tetro-import-processing,.tetro-settings-panel-head h2,
+  .tetro-processing-meter,.tetro-workspace-bar .tetro-selector { animation:pane-in .18s ease-out backwards; }
+  .tetro-app :where(button,a[role=button],.tetro-meeting,[role=tab],[role=combobox]),
+  :is([role=menuitem],[role=option],[role=menuitemradio],[role=menuitemcheckbox]) {
+    transition:background-color .13s,color .13s,border-color .13s,box-shadow .16s,opacity .15s,scale .2s var(--spring);
+  }
+  .tetro-app button:enabled:active:not([role=switch],[role=slider],.tetro-meeting-open,[aria-disabled=true]) {
+    scale:.965; transition-duration:65ms;
+  }
+  .tetro-app button[aria-expanded] .lucide-chevron-down { transition:rotate .19s var(--spring); }
+  .tetro-app button[aria-expanded=true] .lucide-chevron-down { rotate:180deg; }
+  .tetro-app [role=switch]>span { transition:transform .19s var(--spring),background-color .13s; }
+  .tetro-app :is(input,textarea,[contenteditable=true]):focus-visible { transition:box-shadow .13s,border-color .13s; }
+
+  /* Equal tracks keep the selected tab aligned as the header compresses. */
+  .tetro-header .tetro-selector[data-current] { position:relative; display:inline-grid!important; grid-template-columns:repeat(2,1fr); isolation:isolate; }
+  .tetro-header .tetro-selector[data-current]::before {
+    content:''; position:absolute; inset:3px auto 3px 3px; width:calc(50% - 4px); border-radius:10px;
+    background:var(--choice); box-shadow:0 1px 4px #1a12321c,inset 0 0 0 1px var(--rim);
+    z-index:-1; transition:translate .2s cubic-bezier(.2,.8,.2,1);
+  }
+  .tetro-header .tetro-selector[data-current=summary]::before { translate:calc(100% + 2px) 0; }
+  .tetro-app .tetro-header .tetro-selector[data-current] button[role=tab][aria-selected=true] {
+    background:transparent!important; box-shadow:none!important;
+  }
+
+  /* Only snapshots move. The editor and virtual list lay out once at the
+     destination width. Returning to live content must not start a second reveal. */
+  .tetro-reading[data-switching] #tetro-transcript:not([hidden]) { view-transition-name:transcript; }
+  .tetro-reading[data-switching] #tetro-notes:not([hidden]) { view-transition-name:notes; }
+  .tetro-reading[data-switching] :is(.tetro-pane-resizer,.tetro-divider-origin) { view-transition-name:divider; }
+  .tetro-reading[data-switching] .tetro-divider-origin { display:block; position:absolute; inset:0 auto 0 100%; pointer-events:none; }
+  .tetro-reading[data-switching] .tetro-divider-origin[data-tab=summary] { left:auto; right:100%; }
+
+  ::view-transition-old(root) { display:none; }
+  ::view-transition-new(root) { animation:none; }
+  ::view-transition-group(transcript),
+  ::view-transition-group(notes),
+  ::view-transition-group(divider) {
+    animation-duration:250ms;
+    animation-timing-function:cubic-bezier(.22,.78,.22,1);
+    overflow:hidden;
+  }
+  ::view-transition-group(transcript), ::view-transition-group(notes) { border-radius:16px; }
+  /* Use one layout of the text throughout the resize. The browser's default
+     cross-fade would superimpose lines with different wrapping. */
+  ::view-transition-old(transcript), ::view-transition-old(notes) { opacity:0; }
+  ::view-transition-old(transcript), ::view-transition-new(transcript),
+  ::view-transition-old(notes), ::view-transition-new(notes) {
+    animation-name:none;
+    animation-timing-function:inherit;
+    height:100%;
+    object-fit:none;
+    object-position:left top;
+  }
+  /* Only the pane entering or leaving has a single snapshot. */
+  ::view-transition-old(transcript):only-child, ::view-transition-old(notes):only-child { opacity:1; }
+  @keyframes leave-left { to { transform:translateX(-100%); } }
+  @keyframes leave-right { to { transform:translateX(100%); } }
+  @keyframes enter-left { from { transform:translateX(-100%); } }
+  @keyframes enter-right { from { transform:translateX(100%); } }
+  ::view-transition-new(transcript):only-child { animation-name:enter-left; }
+  ::view-transition-new(notes):only-child { animation-name:enter-right; }
+  ::view-transition-old(transcript):only-child { animation-name:leave-left; }
+  ::view-transition-old(notes):only-child { animation-name:leave-right; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .tetro-app *, .tetro-app *::before, .tetro-app *::after,
+  [data-radix-popper-content-wrapper] *, [role=dialog], [role=alertdialog], .tetro-modal-overlay {
+    animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:0s!important;
+    animation-delay:0s!important; transition-delay:0s!important; scroll-behavior:auto!important;
+  }
+}

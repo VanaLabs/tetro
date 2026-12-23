@@ -45,6 +45,7 @@ pub enum AudioError {
     ConfigurationError,
     PermissionDenied,
     BufferOverflow,
+    WriterFailed,
     SampleRateUnsupported,
 }
 
@@ -61,7 +62,7 @@ impl AudioError {
             AudioError::InitializationFailed => false,
             AudioError::ConfigurationError => false,
             AudioError::PermissionDenied => false,
-            AudioError::BufferOverflow => true,
+            AudioError::WriterFailed | AudioError::BufferOverflow => true,
             AudioError::SampleRateUnsupported => false,
         }
     }
@@ -72,12 +73,13 @@ impl AudioError {
             AudioError::DeviceDisconnected => "Audio device was disconnected",
             AudioError::StreamFailed => "Audio stream encountered an error",
             AudioError::ProcessingFailed => "Audio processing failed",
-            AudioError::TranscriptionFailed => "Speech transcription failed",
+            AudioError::TranscriptionFailed => "Some live text may be missing. Audio capture is still running.",
             AudioError::ChannelClosed => "Audio channel was closed unexpectedly",
             AudioError::InitializationFailed => "Failed to initialize audio system",
             AudioError::ConfigurationError => "Audio configuration error",
             AudioError::PermissionDenied => "Microphone permission denied",
-            AudioError::BufferOverflow => "Audio buffer overflow",
+            AudioError::WriterFailed => "Audio saving stopped. Live transcription continues. Check your disk space.",
+            AudioError::BufferOverflow => "Audio capture fell behind. Check your recording for gaps.",
             AudioError::SampleRateUnsupported => "Audio sample rate not supported",
         }
     }
@@ -96,13 +98,15 @@ pub struct RecordingState {
     // Core recording state
     is_recording: AtomicBool,
     is_paused: AtomicBool,
+    warned_gap: AtomicBool,
+    warned_writer: AtomicBool,
 
     // Audio devices
     microphone_device: Mutex<Option<Arc<AudioDevice>>>,
     system_device: Mutex<Option<Arc<AudioDevice>>>,
 
     // Audio pipeline
-    audio_sender: Mutex<Option<mpsc::UnboundedSender<AudioChunk>>>,
+    audio_sender: Mutex<Option<mpsc::Sender<AudioChunk>>>,
 
     // Memory optimization
     buffer_pool: AudioBufferPool,
@@ -128,6 +132,8 @@ impl RecordingState {
         Arc::new(Self {
             is_recording: AtomicBool::new(false),
             is_paused: AtomicBool::new(false),
+            warned_gap: AtomicBool::new(false),
+            warned_writer: AtomicBool::new(false),
             microphone_device: Mutex::new(None),
             system_device: Mutex::new(None),
             audio_sender: Mutex::new(None),
@@ -147,6 +153,8 @@ impl RecordingState {
     pub fn start_recording(&self) -> Result<()> {
         self.is_recording.store(true, Ordering::SeqCst);
         *self.recording_start.lock().unwrap() = Some(Instant::now());
+        self.warned_writer.store(false, Ordering::SeqCst);
+        self.warned_gap.store(false, Ordering::SeqCst);
         self.error_count.store(0, Ordering::SeqCst);
         self.recoverable_error_count.store(0, Ordering::SeqCst);
         *self.last_error.lock().unwrap() = None;
@@ -231,7 +239,7 @@ impl RecordingState {
     }
 
     // Audio pipeline management
-    pub fn set_audio_sender(&self, sender: mpsc::UnboundedSender<AudioChunk>) {
+    pub fn set_audio_sender(&self, sender: mpsc::Sender<AudioChunk>) {
         *self.audio_sender.lock().unwrap() = Some(sender);
     }
 
@@ -243,7 +251,9 @@ impl RecordingState {
 
         super::input_controls::state().apply(&chunk.device_type, &mut chunk.data);
         if let Some(sender) = self.audio_sender.lock().unwrap().as_ref() {
-            sender.send(chunk).map_err(|_| anyhow::anyhow!("Failed to send audio chunk"))?;
+            sender
+                .try_send(chunk)
+                .map_err(|err| anyhow::anyhow!("{err}"))?;
 
             // Update statistics
             let mut stats = self.stats.lock().unwrap();
@@ -262,6 +272,24 @@ impl RecordingState {
         F: Fn(&AudioError) + Send + Sync + 'static,
     {
         *self.error_callback.lock().unwrap() = Some(Box::new(callback));
+    }
+
+    pub fn warn_writer_failure(&self) {
+        if self.warned_writer.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(callback) = self.error_callback.lock().unwrap().as_ref() {
+            callback(&AudioError::WriterFailed);
+        }
+    }
+
+    pub fn warn_transcript_gap(&self) {
+        if self.warned_gap.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(callback) = self.error_callback.lock().unwrap().as_ref() {
+            callback(&AudioError::TranscriptionFailed);
+        }
     }
 
     pub fn report_error(&self, error: AudioError) {
@@ -391,6 +419,8 @@ impl Default for RecordingState {
         Self {
             is_recording: AtomicBool::new(false),
             is_paused: AtomicBool::new(false),
+            warned_gap: AtomicBool::new(false),
+            warned_writer: AtomicBool::new(false),
             microphone_device: Mutex::new(None),
             system_device: Mutex::new(None),
             audio_sender: Mutex::new(None),

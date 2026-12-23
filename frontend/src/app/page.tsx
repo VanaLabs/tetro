@@ -14,7 +14,7 @@ import { TranscriptPanel } from './_components/TranscriptPanel';
 import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
-import { useRecordingStop } from '@/hooks/useRecordingStop';
+import { useRecordingPostProcessing } from '@/contexts/RecordingPostProcessingProvider';
 import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
 import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
@@ -36,16 +36,18 @@ export default function Home() {
 
   // Hooks
   const { hasMicrophone } = usePermissionCheck();
-  const { setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
+  const { setIsMeetingActive, refetchMeetings } = useSidebar();
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { isRecordingDisabled, setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
   const { handleRecordingStart } = useRecordingStart(isRecording, setIsRecordingState, showModal);
 
-  // Get handleRecordingStop function and setIsStopping (state comes from global context)
-  const { handleRecordingStop, setIsStopping } = useRecordingStop(
-    setIsRecordingState,
-    setIsRecordingDisabled
-  );
+  const { handleRecordingStop, setIsStopping } = useRecordingPostProcessing();
+  const stopFromHome = async (callApi = true) => {
+    setIsRecordingState(false);
+    setIsRecordingDisabled(true);
+    try { await handleRecordingStop(callApi); }
+    finally { setIsRecordingDisabled(false); }
+  };
 
   // Recovery hook
   const {
@@ -189,11 +191,10 @@ export default function Home() {
         <StatusOverlays
           isProcessing={status === RecordingStatus.PROCESSING_TRANSCRIPTS && !recordingState.isRecording}
           isSaving={status === RecordingStatus.SAVING}
-          sidebarCollapsed={sidebarCollapsed}
         />
       </div>
       <footer className="tetro-transport">
-        <RecordingControls isRecording={recordingState.isRecording} onRecordingStop={(callApi = true) => handleRecordingStop(callApi)} onRecordingStart={handleRecordingStart} onStopInitiated={() => setIsStopping(true)} onTranscriptionError={message => showModal('errorAlert', message)} isRecordingDisabled={startDisabled} isParentProcessing={isProcessingStop} meetingName={meetingTitle} />
+        <RecordingControls isRecording={recordingState.isRecording} onRecordingStop={stopFromHome} onRecordingStart={handleRecordingStart} onStopInitiated={() => setIsStopping(true)} onTranscriptionError={message => showModal('errorAlert', message)} isRecordingDisabled={startDisabled} isParentProcessing={isProcessingStop} meetingName={meetingTitle} />
       </footer>
     </div>
   );

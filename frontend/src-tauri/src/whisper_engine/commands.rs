@@ -310,15 +310,6 @@ pub async fn whisper_validate_model_ready_with_config<R: tauri::Runtime>(
     };
 
     if let Some(engine) = engine {
-        // Check if a model is currently loaded
-        if engine.is_model_loaded().await {
-            if let Some(current_model) = engine.get_current_model().await {
-                log::info!("Model already loaded: {}", current_model);
-                return Ok(current_model);
-            }
-        }
-
-        // No model loaded - try to load user's configured model from transcript config
         let model_to_load = match crate::api::api::api_get_transcript_config(
             app.clone(),
             app.state(),
@@ -355,6 +346,12 @@ pub async fn whisper_validate_model_ready_with_config<R: tauri::Runtime>(
                 None
             }
         };
+
+        if let Some(current) = engine.get_current_model().await {
+            if model_to_load.as_ref().map_or(true, |configured| configured == &current) && engine.is_model_loaded().await {
+                return Ok(current);
+            }
+        }
 
         // Check available models
         let models = engine

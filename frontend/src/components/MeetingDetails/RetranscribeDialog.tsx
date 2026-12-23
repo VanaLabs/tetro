@@ -26,7 +26,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
-import { ARMENIAN_WHISPER_MODELS, isArmenianWhisperModel } from '@/lib/transcription-language-routing';
+import { ARMENIAN_WHISPER_MODELS, batchLanguage, COHERE_MODEL, cohereLanguage, isArmenianWhisperModel, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import { canonicalModelName } from '@/lib/parakeet';
 
@@ -101,18 +101,21 @@ export function RetranscribeDialog({
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
   const modelId = canonicalModelName(selectedModelDetails?.name ?? '');
+  const isCohere = modelId === COHERE_MODEL;
+  const languages = isCohere ? languagesForTranscriptionProvider(LANGUAGES, 'parakeet', COHERE_MODEL) : LANGUAGES;
   const fixedLanguage = isParakeetModel && modelId === 'stt-fastconformer-armenian' ? 'hy'
     : isParakeetModel && modelId === 'stt-parakeet-english' ? 'en' : null;
 
   useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
+    if (isParakeetModel && !isCohere && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
-  }, [isParakeetModel, selectedLang]);
+  }, [isParakeetModel, isCohere, selectedLang]);
 
   // Picking a language Parakeet can't be told about moves to a Whisper model; Armenian goes to the best Armenian one installed.
   const chooseLanguage = (code: string) => {
     setSelectedLang(code);
+    if (isCohere) return;
     if (code === 'auto') {
       if (fixedLanguage) {
         const multilingual = availableModels.find(m => m.provider === 'parakeet' && canonicalModelName(m.name) === 'stt-parakeet-multilingual');
@@ -233,7 +236,7 @@ export function RetranscribeDialog({
     setProgress(null);
 
     try {
-      const languageToSend = isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang;
+      const languageToSend = batchLanguage(selectedModelDetails, selectedLang);
 
       await invoke('start_retranscription_command', {
         meetingId,
@@ -330,9 +333,9 @@ export function RetranscribeDialog({
                   <Globe className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">Spoken language</span>
                 </div>
-                <LanguageChooser options={LANGUAGES.map(l => ({ code: l.code, label: l.name }))} value={fixedLanguage ?? selectedLang} onChange={chooseLanguage} />
+                <LanguageChooser options={languages.map(l => ({ code: l.code, label: l.name }))} value={isCohere ? cohereLanguage(selectedLang) : fixedLanguage ?? selectedLang} onChange={chooseLanguage} />
                 <p className="text-xs text-muted-foreground">
-                  {fixedLanguage ? `This model hears ${fixedLanguage === 'hy' ? 'Armenian' : 'English'} only. Choose another language to switch models.` : isParakeetModel ? 'This model detects the language itself. Picking a language switches to a Whisper model.' : 'Pick the spoken language for better accuracy, or let it detect automatically.'}
+                  {fixedLanguage ? `This model hears ${fixedLanguage === 'hy' ? 'Armenian' : 'English'} only. Choose another language to switch models.` : isParakeetModel && !isCohere ? 'This model detects the language itself. Picking a language switches to a Whisper model.' : 'Pick the spoken language for better accuracy, or let it detect automatically.'}
                 </p>
               </div>
           )}

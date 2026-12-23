@@ -1,14 +1,17 @@
 "use client";
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { motion } from 'framer-motion';
+import { PlaybackProvider } from '@/components/tetro/MeetingPlayer';
 import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
+import { hasVisibleSummaryContent } from '@/lib/summary-content';
+import { SummaryExport } from '@/components/MeetingDetails/SummaryGeneratorButtonGroup';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingDetailsSplitView, type MeetingDetailsTab } from '@/components/MeetingDetails/MeetingDetailsSplitView';
+import { LOCATE_IN_TRANSCRIPT, type LocateRequest, type LocateAction } from '@/lib/summary-locate';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 
 // Custom hooks
@@ -70,8 +73,7 @@ export default function PageContent({
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
-  const autoSwitchedSummaryMeetingIdsRef = useRef(new Set<string>());
-  const manuallySelectedTabMeetingIdsRef = useRef(new Set<string>());
+  const tabChosen = useRef(false);
   const autoGenerationStartedMeetingIdRef = useRef<string | null>(null);
 
   // Sidebar context
@@ -149,21 +151,12 @@ export default function PageContent({
     meeting,
   });
 
-  // Track page view
-  useEffect(() => {
-
-  }, []);
-
-  useEffect(() => {
-    if (
-      (meetingData.aiSummary || summaryGeneration.summaryStatus === 'completed')
-      && !autoSwitchedSummaryMeetingIdsRef.current.has(meeting.id)
-      && !manuallySelectedTabMeetingIdsRef.current.has(meeting.id)
-    ) {
-      autoSwitchedSummaryMeetingIdsRef.current.add(meeting.id);
-      setActiveTab('summary');
-    }
-  }, [meeting.id, meetingData.aiSummary, summaryGeneration.summaryStatus]);
+  // "Show in transcript" / "Listen" from the summary: bring the transcript into view, then let it find the line.
+  const locateInTranscript = useCallback<LocateAction>((text, context, play, onSource) => {
+    setActiveTab('transcript');
+    const detail: LocateRequest = { meetingId: meeting.id, text, context, play, onSource };
+    window.setTimeout(() => window.dispatchEvent(new CustomEvent(LOCATE_IN_TRANSCRIPT, { detail })), 0);
+  }, [meeting.id]);
 
   // Auto-generate only after the model configuration has settled.
   useEffect(() => {
@@ -178,6 +171,7 @@ export default function PageContent({
     }
 
     autoGenerationStartedMeetingIdRef.current = meeting.id;
+    if (!tabChosen.current) setActiveTab('summary');
     console.log(`🤖 Auto-generating summary with ${modelConfig.provider}/${modelConfig.model}...`);
     onAutoGenerateComplete?.();
     void summaryGeneration.handleGenerateSummary('');
@@ -195,17 +189,14 @@ export default function PageContent({
   ]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="flex flex-col h-full min-h-0 min-w-0 bg-gray-50"
-    >
-      <div className="flex flex-1 min-w-0 overflow-hidden">
+    <div className="tetro-workspace">
+      <PlaybackProvider meetingId={meeting.id}>
         <MeetingDetailsSplitView
+          exportMenu={hasVisibleSummaryContent(meetingData.aiSummary) &&
+            <SummaryExport onExport={copyOperations.handleExportSummary} isExporting={copyOperations.isExporting} />}
           activeTab={activeTab}
           onTabChange={(tab) => {
-            manuallySelectedTabMeetingIdsRef.current.add(meeting.id);
+            tabChosen.current = true;
             setActiveTab(tab);
           }}
           transcript={
@@ -261,10 +252,11 @@ export default function PageContent({
               onTemplateSelect={templates.handleTemplateSelection}
               isModelConfigLoading={isModelConfigLoading || templates.isTemplateLoading}
               onOpenModelSettings={handleRegisterModalOpen}
+              onLocateInTranscript={locateInTranscript}
             />
           }
         />
-      </div>
-    </motion.div>
+      </PlaybackProvider>
+    </div>
   );
 }

@@ -6,7 +6,7 @@ export function RecordingReady({ onStart, disabled, starting, finishing, languag
 }) {
   return <div className="tetro-ready tetro-ready-action">
     <p className="tetro-ready-title">{finishing ? 'Saving your recording' : starting ? 'Getting ready…' : 'Ready to record'}</p>
-    <p className="tetro-ready-sub">{finishing ? 'Your recording will open when it’s ready.' : 'Your transcript appears here as people talk.'}</p>
+    <p className="tetro-ready-sub" role="status">{finishing ? 'Your recording will open when it’s ready.' : starting ? 'Checking audio. Look for a microphone permission request.' : 'Your transcript appears here as people talk.'}</p>
     {!finishing && <div className="tetro-ready-settings" aria-label="Recording setup">
       <button type="button" className="tetro-ready-setting" disabled={starting} onClick={onChooseLanguage} aria-label={`Spoken language: ${language}. Change language`}>
         <Globe size={16} aria-hidden="true" /><span><small>Spoken language</small><strong>{language}</strong></span><ChevronDown size={14} aria-hidden="true" />

@@ -76,6 +76,12 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
     languages: 'Armenian',
     recommendation: 'Recommended for Armenian',
     tier: 'balanced'
+  },
+  'stt-cohere-nano-multilingual': {
+    friendlyName: parakeetDisplayName('stt-cohere-nano-multilingual'),
+    tagline: 'Real time. English, Chinese, Japanese and 11 more languages.',
+    languages: '14 languages',
+    tier: 'precise'
   }
 };
 
@@ -101,6 +107,13 @@ export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> 
     size_mb: 137,
     accuracy: 'High',
     speed: 'Fast',
+    quantization: 'Int8'
+  },
+  'stt-cohere-nano-multilingual': {
+    description: 'Cohere Transcribe 2 Nano',
+    size_mb: 936,
+    accuracy: 'High',
+    speed: 'Very Fast',
     quantization: 'Int8'
   }
 };

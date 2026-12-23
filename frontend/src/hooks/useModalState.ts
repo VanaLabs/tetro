@@ -101,6 +101,7 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
 
   // Set up chunk drop warning listener
   useEffect(() => {
+    let disposed = false;
     let unlistenFn: (() => void) | undefined;
 
     const setupChunkDropListener = async () => {
@@ -110,7 +111,7 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
           console.log('Chunk drop warning received:', event.payload);
           showModal('chunkDropWarning', event.payload);
         });
-        console.log('Chunk drop warning listener setup complete');
+        if (disposed) unlistenFn();
       } catch (error) {
         console.error('Failed to setup chunk drop warning listener:', error);
       }
@@ -120,6 +121,7 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
 
     return () => {
       console.log('Cleaning up chunk drop warning listener...');
+      disposed = true;
       if (unlistenFn) {
         unlistenFn();
       }
@@ -128,6 +130,7 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
 
   // Set up transcription error listener for model loading failures
   useEffect(() => {
+    let disposed = false;
     let unlistenFn: (() => void) | undefined;
 
     const setupTranscriptionErrorListener = async () => {
@@ -148,7 +151,7 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
             });
           }
         });
-        console.log('Transcription error listener setup complete');
+        if (disposed) unlistenFn();
       } catch (error) {
         console.error('Failed to setup transcription error listener:', error);
       }
@@ -158,6 +161,7 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
 
     return () => {
       console.log('Cleaning up transcription error listener...');
+      disposed = true;
       if (unlistenFn) {
         unlistenFn();
       }
@@ -166,28 +170,19 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
 
   // Listen for model download completion to auto-close modal
   useEffect(() => {
-    const setupDownloadListeners = async () => {
-      const unlisteners: (() => void)[] = [];
-
-      // Listen for Whisper model download complete
-      const unlistenWhisper = await listen<{ modelName: string }>('model-download-complete', (event) => {
-        const { modelName } = event.payload;
-        console.log('[useModalState] Whisper model download complete:', modelName);
-
-        // Auto-close modal if the downloaded model matches the selected one
-        if (transcriptModelConfig?.provider === 'localWhisper' && transcriptModelConfig?.model === modelName) {
-          toast.success('Model ready! Closing window...', { duration: 1500 });
-          setTimeout(() => hideModal('modelSelector'), 1500);
-        }
-      });
-      unlisteners.push(unlistenWhisper);
-
-      return () => {
-        unlisteners.forEach(unsub => unsub());
-      };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    const off = listen<{ modelName: string }>('model-download-complete', ({ payload }) => {
+      if (disposed || transcriptModelConfig?.provider !== 'localWhisper' || transcriptModelConfig.model !== payload.modelName) return;
+      toast.success('Model ready! Closing window...', { duration: 1500 });
+      clearTimeout(timer);
+      timer = setTimeout(() => hideModal('modelSelector'), 1500);
+    }).catch(error => console.error('Could not listen for model downloads', error));
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      void off.then(unlisten => unlisten?.());
     };
-
-    setupDownloadListeners();
   }, [transcriptModelConfig, hideModal]);
 
   return {

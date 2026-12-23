@@ -236,15 +236,7 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
     };
 
     if let Some(engine) = engine {
-        // Check if a model is currently loaded
-        if engine.is_model_loaded().await {
-            if let Some(current_model) = engine.get_current_model().await {
-                log::info!("Parakeet model already loaded: {}", current_model);
-                return Ok(current_model);
-            }
-        }
-
-        // No model loaded - try to load user's configured model from transcript config
+        // A loaded model may belong to an earlier Parakeet or Cohere selection.
         let model_to_load = match crate::api::api::api_get_transcript_config(
             app.clone(),
             app.state(),
@@ -260,7 +252,7 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
                 );
                 if config.provider == "parakeet" && !config.model.is_empty() {
                     log::info!("Using user's configured Parakeet model: {}", config.model);
-                    Some(config.model)
+                    Some(super::parakeet_engine::canonical_model_name(&config.model).to_owned())
                 } else {
                     log::info!(
                         "API config uses non-Parakeet provider ({}) or empty model, will auto-select",
@@ -281,6 +273,14 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
                 None
             }
         };
+
+        if engine.is_model_loaded().await {
+            if let Some(current) = engine.get_current_model().await {
+                if model_to_load.as_ref().map_or(true,|configured| configured == &current) {
+                    return Ok(current);
+                }
+            }
+        }
 
         // Check available models
         let models = engine

@@ -8,8 +8,6 @@ interface ProgressIndicatorProps {
   onStepClick?: (step: number) => void;
 }
 
-// Each step is a small hardware key, like the recorder keys: the current step is
-// latched down with its LED lit, finished steps show a check, later steps sit idle.
 const steps = [
   { label: 'Welcome', icon: House },
   { label: 'Choose models', icon: Cpu },
@@ -30,9 +28,8 @@ export function ProgressIndicator({ current, total, onStepClick }: ProgressIndic
           disabled={!clickable} onClick={() => onStepClick?.(step)}>
           <span className={styles.key} aria-hidden="true">
             {completed ? <Check strokeWidth={2.25} /> : <Icon strokeWidth={1.75} />}
-            <i className={styles.led} />
           </span>
-          <span className={styles.label}>{label}</span>
+          <span>{label}</span>
         </button>
       </React.Fragment>;
     })}

@@ -19,7 +19,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
+import type { InterruptedMeeting } from '@/hooks/useTranscriptRecovery';
+import { StoredTranscript } from '@/services/indexedDBService';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/tetro/useConfirm';
@@ -27,7 +28,7 @@ import { useConfirm } from '@/components/tetro/useConfirm';
 interface TranscriptRecoveryProps {
   isOpen: boolean;
   onClose: () => void;
-  recoverableMeetings: MeetingMetadata[];
+  recoverableMeetings: InterruptedMeeting[];
   onRecover: (meetingId: string) => Promise<any>;
   onDelete: (meetingId: string) => Promise<void>;
   onLoadPreview: (meetingId: string) => Promise<StoredTranscript[]>;
@@ -157,12 +158,12 @@ export function TranscriptRecovery({
                           {meeting.transcriptCount} transcript{meeting.transcriptCount !== 1 ? 's' : ''}
                         </p>
                       </div>
-                      {meeting.folderPath ? (
+                      {meeting.hasAudio ? (
                         <span title="Audio available">
                           <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
                         </span>
                       ) : (
-                        <span title="No audio">
+                        <span title={meeting.hasAudio === null ? 'Couldn’t check audio' : 'No audio'}>
                           <AlertCircle className="w-4 h-4 text-yellow-500 flex-shrink-0" />
                         </span>
                       )}
@@ -190,7 +191,7 @@ export function TranscriptRecovery({
                         <FileText className="w-4 h-4" />
                         {selectedMeeting.transcriptCount} transcripts
                       </span>
-                      {selectedMeeting.folderPath ? (
+                      {selectedMeeting.hasAudio ? (
                         <span className="flex items-center gap-1 text-green-600">
                           <CheckCircle2 className="w-4 h-4" />
                           Audio available
@@ -198,7 +199,7 @@ export function TranscriptRecovery({
                       ) : (
                         <span className="flex items-center gap-1 text-yellow-600">
                           <AlertCircle className="w-4 h-4" />
-                          No audio
+                          {selectedMeeting.hasAudio === null ? 'Couldn’t check audio' : 'No audio'}
                         </span>
                       )}
                     </div>

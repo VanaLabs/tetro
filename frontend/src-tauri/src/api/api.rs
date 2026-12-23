@@ -125,7 +125,7 @@ pub struct MeetingDetails {
     pub transcripts: Vec<MeetingTranscript>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
 pub struct MeetingTranscript {
     pub id: String,
     pub text: String,
@@ -220,31 +220,10 @@ pub async fn api_get_meetings<R: Runtime>(
         auth_token.is_some()
     );
     let pool = state.db_manager.pool();
-    let meetings: Result<Vec<MeetingModel>, sqlx::Error> =
-        MeetingsRepository::get_meetings(pool).await;
-
-    match meetings {
-        Ok(meeting_models) => {
-            log_info!("Successfully got {} meetings", meeting_models.len());
-
-            let durations: std::collections::HashMap<String, f64> = sqlx::query_as::<_, (String, Option<f64>)>(
-                "SELECT meeting_id, MAX(audio_end_time) FROM transcripts GROUP BY meeting_id",
-            )
-            .fetch_all(pool)
-            .await
-            .map(|rows| rows.into_iter().filter_map(|(id, d)| d.map(|d| (id, d))).collect())
-            .unwrap_or_default();
-
-            let result: Vec<Meeting> = meeting_models
-                .into_iter()
-                .map(|m| Meeting {
-                    duration_seconds: durations.get(&m.id).copied(),
-                    id: m.id,
-                    title: m.title,
-                    created_at: m.created_at.0.to_rfc3339(),
-                })
-                .collect();
-            Ok(result)
+    match MeetingsRepository::get_meetings(pool).await {
+        Ok(meetings) => {
+            log_info!("Successfully got {} meetings", meetings.len());
+            Ok(meetings)
         }
         Err(e) => {
             log_error!("Error getting meetings: {}", e);
@@ -570,34 +549,9 @@ pub async fn api_get_meeting_transcripts<R: Runtime>(
                 total_count
             );
 
-            // Speaker labels live in their own column; attach them to this page.
-            let speakers: std::collections::HashMap<String, String> = sqlx::query_as::<_, (String, Option<String>)>(
-                "SELECT id, speaker FROM transcripts WHERE meeting_id = ? AND speaker IS NOT NULL AND speaker != ''",
-            )
-            .bind(&meeting_id)
-            .fetch_all(pool)
-            .await
-            .map(|rows| rows.into_iter().filter_map(|(id, s)| s.map(|s| (id, s))).collect())
-            .unwrap_or_default();
-
-            // Convert Transcript to MeetingTranscript
-            let meeting_transcripts = transcripts
-                .into_iter()
-                .map(|t| MeetingTranscript {
-                    speaker: speakers.get(&t.id).cloned(),
-                    id: t.id,
-                    text: t.transcript,
-                    timestamp: t.timestamp,
-                    audio_start_time: t.audio_start_time,
-                    audio_end_time: t.audio_end_time,
-                    duration: t.duration,
-                })
-                .collect::<Vec<_>>();
-
-            let has_more = (offset + meeting_transcripts.len() as i64) < total_count;
-
+            let has_more = offset.saturating_add(transcripts.len() as i64) < total_count;
             Ok(PaginatedTranscriptsResponse {
-                transcripts: meeting_transcripts,
+                transcripts,
                 total_count,
                 has_more,
             })
@@ -735,7 +689,7 @@ pub async fn open_meeting_folder<R: Runtime>(
                 #[cfg(target_os = "macos")]
                 {
                     std::process::Command::new("/usr/bin/open")
-                        .arg(&folder_path)
+                        .arg(&path)
                         .spawn()
                         .map_err(|e| format!("Failed to open folder: {}", e))?;
                 }
@@ -743,7 +697,7 @@ pub async fn open_meeting_folder<R: Runtime>(
                 #[cfg(target_os = "windows")]
                 {
                     std::process::Command::new("explorer")
-                        .arg(&folder_path)
+                        .arg(&path)
                         .spawn()
                         .map_err(|e| format!("Failed to open folder: {}", e))?;
                 }
@@ -751,7 +705,7 @@ pub async fn open_meeting_folder<R: Runtime>(
                 #[cfg(target_os = "linux")]
                 {
                     std::process::Command::new("xdg-open")
-                        .arg(&folder_path)
+                        .arg(&path)
                         .spawn()
                         .map_err(|e| format!("Failed to open folder: {}", e))?;
                 }

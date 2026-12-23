@@ -1,8 +1,10 @@
 "use client";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
+import type { LocateAction } from '@/lib/summary-locate';
 import { SummaryFooter } from '@/components/tetro/SummaryFooter';
-import { TapeLoader } from '@/components/tetro/TapeLoader';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { ProcessingLoader } from '@/components/tetro/ProcessingLoader';
 import { useTemplateSuggestion } from '@/hooks/useTemplateSuggestion';
 import { MeetingSummary, Summary, Transcript } from '@/types';
 import { BlockNoteSummaryView, BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
@@ -12,7 +14,7 @@ import { SummaryGeneratorButtonGroup } from './SummaryGeneratorButtonGroup';
 
 import { useEffect, useMemo, useRef, useState, RefObject } from 'react';
 import { toast } from 'sonner';
-import { Languages } from 'lucide-react';
+import { Languages, Pencil, Copy } from 'lucide-react';
 import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
 import { useRecentLanguages } from '@/hooks/useRecentLanguages';
 import { labelForCode } from '@/lib/summary-languages';
@@ -58,6 +60,7 @@ interface SummaryPanelProps {
   onRegenerateSummary: (customPrompt?: string) => Promise<void>;
   getSummaryStatusMessage: (status: 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error') => string;
   availableTemplates: Array<{ id: string, name: string, description: string }>;
+  onLocateInTranscript?: LocateAction;
   selectedTemplate: string;
   onTemplateSelect: (templateId: string, templateName: string) => void;
   isModelConfigLoading?: boolean;
@@ -95,8 +98,10 @@ export function SummaryPanel({
   onTemplateSelect,
   isModelConfigLoading = false,
   onOpenModelSettings,
+  onLocateInTranscript,
 }: SummaryPanelProps) {
   const router = useRouter();
+  const { isRecording } = useRecordingState();
   const chooseModel = () => openSummaryModelChoices(href => router.push(href));
   const [summaryLang, setSummaryLang] = useState<string | null>(null);
   const [hasReadyModel, setHasReadyModel] = useState(false);
@@ -242,6 +247,18 @@ export function SummaryPanel({
   const suggestedTemplate = availableTemplates.find(t => t.id === suggestedId) ?? null;
 
   const isSummaryLoading = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
+  const generating = useRef<string | null>(null);
+  const result = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (generating.current === meeting.id && summaryStatus === 'completed' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      result.current?.animate([
+        { opacity: .25, transform: 'translateY(9px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+      ], { duration: 360, easing: 'cubic-bezier(.22,1,.36,1)' });
+    }
+    generating.current = isSummaryLoading ? meeting.id : null;
+  }, [isSummaryLoading, meeting.id, summaryStatus]);
+
   const hasSummary = hasVisibleSummaryContent(aiSummary);
 
   const languageTrigger = useRef<HTMLButtonElement | null>(null);
@@ -249,7 +266,15 @@ export function SummaryPanel({
 
   return (
     <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden h-full w-full @container">
-      <div className="tetro-pane-toolbar">
+      <div className="tetro-pane-toolbar tetro-summary-tools">
+        <div className="tetro-pane-heading">
+          <h2>Summary</h2>
+          {hasSummary && !isSummaryLoading && <>
+            {aiSummary && ('markdown' in aiSummary || 'summary_json' in aiSummary) &&
+              <button title="Edit summary" aria-label="Edit summary" onClick={() => summaryRef.current?.focusEditor()}><Pencil /></button>}
+            <button title="Copy summary" aria-label="Copy summary" onClick={() => void onCopySummary()}><Copy /></button>
+          </>}
+        </div>
         <SummaryGeneratorButtonGroup
           modelConfig={modelConfig} hasModel={hasReadyModel} setModelConfig={setModelConfig} onSaveModelConfig={onSaveModelConfig}
           onGenerateSummary={generateWithSavedLanguage} onChooseModel={chooseModel} onStopGeneration={onStopGeneration} customPrompt={customPrompt}
@@ -269,7 +294,7 @@ export function SummaryPanel({
       </DialogContent></Dialog>
 
       {isSummaryLoading ? (
-        <TapeLoader {...loaderText(modelConfig, summaryStatus === 'regenerating')} onCancel={onStopGeneration} />
+        <ProcessingLoader stopLabel="Stop summarizing" {...loaderText(modelConfig, summaryStatus === 'regenerating', isRecording)} onCancel={onStopGeneration} />
       ) : !hasSummary ? (
         <EmptyStateSummary
           hasTranscript={transcripts.length > 0}
@@ -280,7 +305,7 @@ export function SummaryPanel({
           error={summaryError}
         />
       ) : (
-        <div className="tetro-summary-scroll">
+        <div ref={result} className="tetro-summary-scroll">
           <div className="w-full">
             <BlockNoteSummaryView
               ref={summaryRef}
@@ -288,6 +313,7 @@ export function SummaryPanel({
               onSave={onSaveSummary}
               onSummaryChange={onSummaryChange}
               onDirtyChange={onDirtyChange}
+              onLocate={onLocateInTranscript}
               status={summaryStatus}
               error={summaryError}
               onRegenerateSummary={() => {
@@ -313,10 +339,11 @@ export function SummaryPanel({
 const PROVIDER_NAME: Record<string, string> = { openai: 'OpenAI', claude: 'Anthropic', groq: 'Groq', openrouter: 'OpenRouter', 'custom-openai': 'your custom endpoint' };
 
 /** Says exactly what is happening and where, so people can judge how long it will take. */
-function loaderText(config: { provider: string; model: string; ollamaEndpoint?: string | null }, again: boolean) {
+function loaderText(config: { provider: string; model: string; ollamaEndpoint?: string | null }, again: boolean, recording: boolean) {
   const action = again ? 'Summarizing again' : 'Summarizing the meeting';
   const model = config.model || 'your summary model';
-  if (config.provider === 'builtin-ai' || config.provider === 'local-llama') {
+  if (config.provider === 'builtin-ai' || config.provider === 'local-llama' || config.provider === 'localllama') {
+    if (recording) return { label: 'Recording takes priority', detail: 'New summary steps will run when recording finishes.' };
     return { label: `${action} with ${model}`, detail: 'Running locally on this device. Long meetings can take a few minutes.' };
   }
   if (config.provider === 'ollama') {

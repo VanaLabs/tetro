@@ -1,5 +1,4 @@
-/* White glass chrome over the native macOS backdrop. Reading sheets stay solid.
-   Non-native views and the existing dark theme keep their opaque surfaces. */
+/* The native title strip and startup window share the macOS backdrop. */
 html.tetro-native-glass {
   --tetro-native-title-height:32px;
 }
@@ -78,50 +77,8 @@ html.tetro-native-glass:not(.dark) {
   background:transparent;
 }
 
-.tetro-native-glass:not(.dark) .tetro-native-titlebar {
-  background:var(--tetro-glass-chrome);
-  box-shadow:inset 0 1px 0 var(--tetro-glass-rim);
-}
-
 html.tetro-native-glass:not(.dark) body.tetro-app {
   background:transparent;
-}
-
-.tetro-native-glass:not(.dark) :is(.tetro-shell,.tetro-main) {
-  background:transparent;
-}
-
-.tetro-native-glass:not(.dark) .tetro-sidebar {
-  background:var(--tetro-glass-side);
-  border-right-color:var(--tetro-glass-line);
-  box-shadow:inset -1px 0 0 var(--tetro-glass-rim);
-}
-
-.tetro-native-glass:not(.dark) .tetro-day-label {
-  background:var(--tetro-glass-side);
-  -webkit-backdrop-filter:blur(var(--tetro-glass-blur));
-  backdrop-filter:blur(var(--tetro-glass-blur));
-}
-
-.tetro-native-glass:not(.dark) .tetro-header {
-  background:var(--tetro-glass-chrome);
-}
-
-.tetro-native-glass:not(.dark) .tetro-transport {
-  background:var(--tetro-glass-chrome);
-  border-top-color:var(--tetro-glass-line);
-  box-shadow:inset 0 1px 0 var(--tetro-glass-rim);
-}
-
-.tetro-native-glass:not(.dark) :is(.tetro-search,.tetro-sidebar-bottom,.tetro-input-toggle) {
-  background:var(--tetro-glass-control);
-  border-color:var(--tetro-glass-line);
-  box-shadow:inset 0 1px 0 var(--tetro-glass-rim),0 1px 2px rgba(25,25,20,.04);
-}
-
-.tetro-native-glass:not(.dark) .tetro-keybank {
-  background:var(--tetro-glass-control)!important;
-  box-shadow:inset 0 0 0 1px var(--tetro-glass-line),inset 0 1px 0 var(--tetro-glass-rim)!important;
 }
 
 .tetro-native-glass:not(.dark) .tetro-app .tetro-modal-overlay {

@@ -81,3 +81,85 @@ mod tests {
         assert_eq!(t, vec!["Acme Corp".to_string(), "Արման".to_string()]);
     }
 }
+
+/// Restore exact capitalization across providers before applying manual edits.
+/// Don't guess sound-alikes or change part of a longer word.
+pub(crate) struct Spellings {
+    matcher: regex::Regex,
+    names: std::collections::HashMap<String, String>,
+}
+
+impl Spellings {
+    pub fn new(mut terms: Vec<String>) -> Option<Self> {
+        if terms.is_empty() {
+            return None;
+        }
+        terms.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        let pattern = terms
+            .iter()
+            .map(|name| regex::escape(name))
+            .collect::<Vec<_>>()
+            .join("|");
+        let matcher = regex::Regex::new(&format!("(?i)(?:{pattern})")).ok()?;
+        let names = terms
+            .into_iter()
+            .map(|term| (term.to_lowercase(), term))
+            .collect();
+        Some(Self { matcher, names })
+    }
+    pub fn apply(&self, line: &mut String) {
+        let word = |c: char| c == '_' || c.is_alphanumeric();
+        let updated = self
+            .matcher
+            .replace_all(line, |caps: &regex::Captures<'_>| {
+                let m = caps.get(0).unwrap();
+                if line[..m.start()].chars().next_back().is_some_and(word)
+                    || line[m.end()..].chars().next().is_some_and(word)
+                {
+                    return m.as_str().to_owned();
+                }
+                self.names
+                    .get(&m.as_str().to_lowercase())
+                    .cloned()
+                    .unwrap_or_else(|| m.as_str().to_owned())
+            });
+        if let std::borrow::Cow::Owned(text) = updated {
+            *line = text;
+        }
+    }
+}
+pub(crate) fn apply_spellings(rows: &mut [(String, f64, f64)], names: Vec<String>) {
+    if let Some(spellings) = Spellings::new(names) {
+        for (line, _, _) in rows {
+            spellings.apply(line);
+        }
+    }
+}
+
+#[test]
+fn punctuation_and_code_names() {
+    let mut line = "dr. smith uses c++, c# and .net, c++foo".to_string();
+    Spellings::new(
+        ["C++", "C#", ".NET", "Dr. Smith"]
+            .map(String::from)
+            .to_vec(),
+    )
+    .unwrap()
+    .apply(&mut line);
+    assert_eq!(line, "Dr. Smith uses C++, C# and .NET, c++foo");
+}
+
+#[test]
+fn batch_spelling_respects_names_and_boundaries() {
+    let mut rows = [("ani, anita, ԱՆԻ and vana labs use tetro.".into(), 5.0, 8.0)];
+    apply_spellings(
+        &mut rows,
+        ["Ani", "Անի", "Vana", "Vana Labs", "Tetro"]
+            .map(String::from)
+            .to_vec(),
+    );
+    assert_eq!(
+        rows[0],
+        ("Ani, anita, Անի and Vana Labs use Tetro.".into(), 5.0, 8.0)
+    );
+}

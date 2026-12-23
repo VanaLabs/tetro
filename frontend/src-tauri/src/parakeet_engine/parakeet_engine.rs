@@ -1,3 +1,4 @@
+use crate::parakeet_engine::cohere_model::CohereModel;
 use crate::parakeet_engine::model::ParakeetModel;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -82,14 +83,30 @@ pub struct ModelInfo {
     pub description: String,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct ArtifactSpec {
     filename: &'static str,
     exact_bytes: u64,
 }
 
+/// How a model's ONNX graphs decode speech.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ModelKind {
+    /// NeMo transducer (Parakeet TDT, FastConformer): preprocessor, encoder, decoder_joint.
+    Transducer,
+    /// Cohere Transcribe: preprocessor, encoder, autoregressive decoder with a prompt.
+    Cohere,
+}
+
+/// The loaded model, of either kind.
+enum LoadedModel {
+    Transducer(ParakeetModel),
+    Cohere(CohereModel),
+}
+
 struct ModelSpec {
     name: &'static str,
+    kind: ModelKind,
     size_mb: u32,
     quantization: QuantizationType,
     speed: &'static str,
@@ -125,9 +142,18 @@ const ARMENIAN_FASTCONFORMER_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "vocab.txt", exact_bytes: 12_946 },
 ];
 
+const COHERE_NANO_ARTIFACTS: &[ArtifactSpec] = &[
+    ArtifactSpec { filename: "encoder.int8.onnx", exact_bytes: 791_576_648 },
+    ArtifactSpec { filename: "decoder.int8.onnx", exact_bytes: 143_215_704 },
+    ArtifactSpec { filename: "preprocessor.onnx", exact_bytes: 1_194_434 },
+    ArtifactSpec { filename: "vocab.txt", exact_bytes: 120_238 },
+    ArtifactSpec { filename: "config.json", exact_bytes: 2_269 },
+];
+
 const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     ModelSpec {
         name: "stt-parakeet-multilingual",
+        kind: ModelKind::Transducer,
         size_mb: 670,
         quantization: QuantizationType::Int8,
         speed: "Ultra Fast (v3)",
@@ -138,6 +164,7 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     },
     ModelSpec {
         name: "stt-parakeet-english",
+        kind: ModelKind::Transducer,
         size_mb: 661,
         quantization: QuantizationType::Int8,
         speed: "Fast (v2)",
@@ -148,6 +175,7 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     },
     ModelSpec {
         name: "stt-fastconformer-armenian",
+        kind: ModelKind::Transducer,
         size_mb: 137,
         quantization: QuantizationType::Int8,
         speed: "Fast (Armenian)",
@@ -155,6 +183,17 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         // ONNX export of nvidia/stt_hy_fastconformer_hybrid_large_pc, pinned to a commit.
         source_base_url: "https://huggingface.co/Vana-Labs/stt-fastconformer-armenian/resolve/ec92cef52199c3874681321b13853e8fe602d23f",
         artifacts: ARMENIAN_FASTCONFORMER_ARTIFACTS,
+    },
+    ModelSpec {
+        name: "stt-cohere-nano-multilingual",
+        kind: ModelKind::Cohere,
+        size_mb: 936,
+        quantization: QuantizationType::Int8,
+        speed: "Fast (Cohere)",
+        description: "Cohere Transcribe 2 Nano, 14 languages with punctuation",
+        // Vana Labs ONNX export of CohereLabs/cohere-transcribe-2.0-nano @ 5c711e69 (Apache 2.0), pinned to a commit.
+        source_base_url: "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6",
+        artifacts: COHERE_NANO_ARTIFACTS,
     },
 ];
 
@@ -316,7 +355,7 @@ impl From<std::io::Error> for ParakeetEngineError {
 
 pub struct ParakeetEngine {
     models_dir: PathBuf,
-    current_model: Arc<RwLock<Option<ParakeetModel>>>,
+    current_model: Arc<RwLock<Option<LoadedModel>>>,
     current_model_name: Arc<RwLock<Option<String>>>,
     model_lifecycle_lock: Mutex<()>,
     pub(crate) available_models: Arc<RwLock<HashMap<String, ModelInfo>>>,
@@ -381,7 +420,9 @@ impl ParakeetEngine {
         }).collect();
         let downloaded_bytes = sizes.iter().map(|(size, _)| *size).sum();
         if downloaded_bytes == 0 { return ModelStatus::Missing; }
-        if sizes.iter().all(|(size, expected)| size <= expected) {
+        if sizes.iter().all(|(size, expected)| size <= expected)
+            && sizes.iter().any(|(size, expected)| size < expected)
+        {
             ModelStatus::Paused { downloaded_bytes }
         } else {
             ModelStatus::Corrupted { file_size: downloaded_bytes, expected_min_size: artifacts.iter().map(|a| a.exact_bytes).sum() }
@@ -453,12 +494,17 @@ impl ParakeetEngine {
         }
     }
 
+    fn verify_catalog_artifact(path: &Path, artifacts: &[ArtifactSpec], artifact: &ArtifactSpec) -> Result<()> {
+        if let Some(spec) = PARAKEET_MODEL_SPECS.iter().find(|spec| spec.artifacts == artifacts) {
+            crate::model_integrity::verify(path, &format!("{}/{}", spec.name, artifact.filename))?;
+        }
+        Ok(())
+    }
+
     fn validate_model_directory(model_dir: &Path, artifacts: &[ArtifactSpec]) -> Result<()> {
         for artifact in artifacts {
             let path = model_dir.join(artifact.filename);
-            if let Some(spec) = PARAKEET_MODEL_SPECS.iter().find(|spec| std::ptr::eq(spec.artifacts, artifacts)) {
-                crate::model_integrity::verify(&path, &format!("{}/{}",spec.name,artifact.filename))?;
-            }
+            Self::verify_catalog_artifact(&path, artifacts, artifact)?;
             let metadata = std::fs::metadata(&path)
                 .map_err(|error| anyhow!("Failed to read {} metadata: {}", artifact.filename, error))?;
             if metadata.len() != artifact.exact_bytes {
@@ -520,8 +566,11 @@ impl ParakeetEngine {
                     }
                     let spec = spec.ok_or_else(||"Unknown model".to_string())?;
                     Self::validate_model_directory(&model_path, spec.artifacts).map_err(|e|e.to_string())?;
-                    ParakeetModel::new(&model_path, quantized)
-                        .map_err(|error| error.to_string())
+                    match spec.kind {
+                        ModelKind::Transducer => ParakeetModel::new(&model_path, quantized).map(LoadedModel::Transducer),
+                        ModelKind::Cohere => CohereModel::new(&model_path, quantized).map(LoadedModel::Cohere),
+                    }
+                    .map_err(|error| error.to_string())
                 })
                 .await
                 .map_err(|error| {
@@ -591,6 +640,11 @@ impl ParakeetEngine {
 
     /// Transcribe audio samples using the loaded Parakeet model
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>) -> Result<String> {
+        self.transcribe_audio_with_language(audio_data, None).await
+    }
+
+    /// Transcribe with a language hint. Only models that take a language (Cohere) use it.
+    pub async fn transcribe_audio_with_language(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<String> {
         let mut model_guard = self.current_model.write().await;
         let model = model_guard
             .as_mut()
@@ -603,14 +657,15 @@ impl ParakeetEngine {
             duration_seconds
         );
 
-        // Transcribe using Parakeet model
-        let result = model
-            .transcribe_samples(audio_data)
-            .map_err(|e| anyhow!("Parakeet transcription failed: {}", e))?;
+        let text = match model {
+            LoadedModel::Transducer(model) => model.transcribe_samples(audio_data).map(|result| result.text),
+            LoadedModel::Cohere(model) => model.transcribe_samples(audio_data, language.as_deref()),
+        }
+        .map_err(|e| anyhow!("Parakeet transcription failed: {}", e))?;
 
-        log::debug!("Parakeet transcription result: '{}'", result.text);
+        log::debug!("Parakeet transcription result: '{}'", text);
 
-        Ok(result.text)
+        Ok(text)
     }
 
     /// Get the models directory path
@@ -953,7 +1008,11 @@ impl ParakeetEngine {
                 }
             };
 
-            if local_bytes == artifact.exact_bytes {
+            // A same-length file can have a bad digest. Fetch it again from
+            // byte zero while preserving verified siblings and partial files.
+            if local_bytes == artifact.exact_bytes
+                && Self::verify_catalog_artifact(&file_path, artifacts, artifact).is_ok()
+            {
                 confirmed_bytes = confirmed_bytes
                     .checked_add(artifact.exact_bytes)
                     .ok_or_else(|| anyhow!("Progress overflow while skipping {}", artifact.filename))?;
@@ -1290,6 +1349,66 @@ impl ParakeetEngine {
 
 #[cfg(test)]
 mod tests {
+
+    /// Downloads the Cohere model from its pinned Vana Labs source into a temporary folder with the app's
+    /// downloader, then checks it loads and transcribes COHERE_AUDIO (16 kHz WAV) if given. Needs the network.
+    /// `cargo test --features dev-profile --release cohere_download -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn cohere_download_from_pinned_source() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let engine = ParakeetEngine::new_with_models_dir(Some(root.path().to_path_buf())).expect("engine");
+        let model = "stt-cohere-nano-multilingual";
+        engine.discover_models().await.expect("discover");
+        let started = Instant::now();
+        engine.download_model(model, None).await.expect("download");
+        println!("downloaded in {:.0}s", started.elapsed().as_secs_f32());
+        let status = engine.discover_models().await.unwrap().into_iter().find(|m| m.name == model).map(|m| m.status);
+        assert!(matches!(status, Some(ModelStatus::Available)), "status after download: {status:?}");
+        engine.load_model(model).await.expect("load");
+        if let Ok(audio) = std::env::var("COHERE_AUDIO") {
+            let samples = crate::audio::decoder::decode_audio_file(Path::new(&audio)).expect("decode").to_whisper_format();
+            let text = engine.transcribe_audio_with_language(samples, None).await.expect("transcribe");
+            println!("transcript: {text}");
+            assert!(!text.is_empty());
+        }
+    }
+
+    /// Runs the import pipeline (decode, VAD, 25 s split) through the installed Cohere model, as the app does.
+    /// COHERE_MODELS_ROOT is the app's models folder; COHERE_AUDIO is a recording to import.
+    /// `cargo test --features dev-profile --release cohere_import_pipeline -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn cohere_import_pipeline_with_installed_model() {
+        let root = PathBuf::from(std::env::var("COHERE_MODELS_ROOT").expect("COHERE_MODELS_ROOT"));
+        let audio = PathBuf::from(std::env::var("COHERE_AUDIO").expect("COHERE_AUDIO"));
+        let engine = ParakeetEngine::new_with_models_dir(Some(root)).expect("engine");
+        for model in ["stt-cohere-nano-multilingual", "stt-parakeet-multilingual"] {
+            let status = engine.discover_models().await.unwrap().into_iter().find(|m| m.name == model).map(|m| m.status);
+            println!("{model}: {status:?}");
+            if !matches!(status, Some(ModelStatus::Available)) { continue; }
+            let started = Instant::now();
+            engine.load_model(model).await.expect("load");
+            println!("  loaded in {:.1}s", started.elapsed().as_secs_f32());
+            let samples = crate::audio::decoder::decode_audio_file(&audio).expect("decode").to_whisper_format();
+            let segments = crate::audio::vad::get_speech_chunks(&samples, 2000).expect("vad");
+            let mut parts = Vec::new();
+            for segment in &segments {
+                if segment.samples.len() > 25 * 16000 {
+                    parts.extend(crate::audio::common::split_segment_at_silence(segment, 25 * 16000));
+                } else {
+                    parts.push(segment.clone());
+                }
+            }
+            let started = Instant::now();
+            for part in parts.iter().filter(|part| part.samples.len() >= 1600) {
+                let text = engine.transcribe_audio_with_language(part.samples.clone(), None).await.expect("transcribe");
+                println!("  [{:>5.1}s-{:>5.1}s] {}", part.start_timestamp_ms / 1000.0, part.end_timestamp_ms / 1000.0, text);
+            }
+            println!("  {:.1}s of audio, {} segments, transcribed in {:.2}s", samples.len() as f32 / 16_000.0, parts.len(), started.elapsed().as_secs_f32());
+            engine.unload_model().await;
+        }
+    }
     use super::*;
     use crossbeam::queue::SegQueue;
     use tempfile::tempdir;
@@ -1305,6 +1424,7 @@ mod tests {
     ];
     const SMALL_MODEL_SPECS: &[ModelSpec] = &[ModelSpec {
         name: TEST_MODEL_NAME,
+        kind: ModelKind::Transducer,
         size_mb: 1,
         quantization: QuantizationType::Int8,
         speed: "test",
@@ -1444,6 +1564,23 @@ mod tests {
         assert!(!path.exists());
         let discovered = engine.discover_models_from_specs(SMALL_MODEL_SPECS).await.unwrap();
         assert!(matches!(discovered[0].status, ModelStatus::Missing));
+    }
+
+    #[tokio::test]
+    async fn same_size_corruption_is_not_a_resumable_download() {
+        let dir = tempfile::tempdir().unwrap();
+        // Sparse files exercise all exact byte counts without a model download.
+        for artifact in PARAKEET_V3_ARTIFACTS {
+            let file = std::fs::File::create(dir.path().join(artifact.filename)).unwrap();
+            file.set_len(artifact.exact_bytes).unwrap();
+        }
+        let artifacts = PARAKEET_V3_ARTIFACTS.to_vec();
+        assert!(matches!(ParakeetEngine::disk_download_status(dir.path(), &artifacts),
+            ModelStatus::Corrupted { .. }));
+        let vocab = artifacts.last().unwrap();
+        assert!(ParakeetEngine::verify_catalog_artifact(
+            &dir.path().join(vocab.filename), &artifacts, vocab
+        ).is_err());
     }
 
     #[tokio::test]

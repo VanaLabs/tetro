@@ -6,8 +6,8 @@ const DEFAULT_PAGE_SIZE = 100;
 
 interface UsePaginatedTranscriptsProps {
     meetingId: string | null;
-    /** Optional initial timestamp (in seconds) from URL for loading the correct page */
-    initialTimestamp?: number;
+    /** Include a just-saved recording's visible line on the first fetch. */
+    initialCount?: number;
 }
 
 interface UsePaginatedTranscriptsReturn {
@@ -43,7 +43,7 @@ function convertTranscriptsToSegments(transcripts: Transcript[]): TranscriptSegm
 
 export function usePaginatedTranscripts({
     meetingId,
-    initialTimestamp,
+    initialCount = 0,
 }: UsePaginatedTranscriptsProps): UsePaginatedTranscriptsReturn {
     const [metadata, setMetadata] = useState<MeetingMetadata | null>(null);
     const [transcripts, setTranscripts] = useState<Transcript[]>([]);
@@ -111,7 +111,7 @@ export function usePaginatedTranscripts({
                 'api_get_meeting_transcripts',
                 {
                     meetingId,
-                    limit: DEFAULT_PAGE_SIZE,
+                    limit: offset === 0 ? Math.max(DEFAULT_PAGE_SIZE, initialCount) : DEFAULT_PAGE_SIZE,
                     offset,
                 }
             );
@@ -145,7 +145,7 @@ export function usePaginatedTranscripts({
             setError('Failed to load transcripts');
             return [];
         }
-    }, [meetingId, isCurrentRequest]);
+    }, [meetingId, isCurrentRequest, initialCount]);
 
     // Load next page with debounce protection
     const loadMore = useCallback(async () => {

@@ -6,11 +6,7 @@ import { toast } from 'sonner';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
 
-const clock = (seconds: number) => {
-  const s = Math.floor(seconds);
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-};
-const minutes = (seconds: number) => seconds < 60 ? 'under 1 min' : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.floor(seconds / 3600)} h ${Math.round((seconds % 3600) / 60)} min`;
+import { formatRecordingTime as clock, recordingDuration as minutes } from '@/lib/recording-time';
 
 /** Notes with one title and a readable date line (no internal ids). */
 function withHeading(notes: string, title: string, meeting: any, durationSeconds?: number) {
