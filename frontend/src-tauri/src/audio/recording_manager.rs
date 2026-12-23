@@ -232,8 +232,26 @@ impl RecordingManager {
         microphone_device: Option<Arc<AudioDevice>>,
         system_device: Option<Arc<AudioDevice>>,
         auto_save: bool,
+        #[cfg(target_os = "macos")] deadline: tokio::time::Instant,
     ) -> std::result::Result<mpsc::Receiver<AudioChunk>, RecordingStartError> {
         info!("Starting recording manager (auto_save: {})", auto_save);
+
+        // Resolve the system permission before creating a recording folder, starting
+        // the timer or activating the microphone. Never silently record a muted mic.
+        #[cfg(target_os = "macos")]
+        let (system_device, prepared) = {
+            use super::capture::{get_current_backend, AudioCaptureBackend, CoreAudioCapture};
+            if system_device.is_some() && get_current_backend() == AudioCaptureBackend::CoreAudio {
+                let allow_mic_only = microphone_device.is_some()
+                    && !super::input_controls::state().microphone_muted;
+                match CoreAudioCapture::prepare(deadline, allow_mic_only).await? {
+                    Some(stream) => (system_device, Some(stream)),
+                    None => (None, None),
+                }
+            } else {
+                (system_device, None)
+            }
+        };
 
         // Set up transcription channel
         let (transcription_sender, transcription_receiver) = mpsc::channel::<AudioChunk>(16);
@@ -302,7 +320,11 @@ impl RecordingManager {
         // Pipeline handles mixing and distribution to both recording and transcription
         if let Err(error) = self
             .stream_manager
-            .start_streams(microphone_device.clone(), system_device.clone(), None)
+            .start_streams(
+                microphone_device.clone(), system_device.clone(), None,
+                #[cfg(target_os = "macos")]
+                prepared,
+            )
             .await
         {
             self.state.stop_recording();

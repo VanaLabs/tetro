@@ -22,6 +22,41 @@ struct WakerState {
     has_data: bool,
 }
 
+// CoreAudio can wait inside create_io_proc_id for a macOS permission dialog.
+// Keep that wait off the runtime, before recording state or a microphone starts.
+const SETUP_TIMEOUT: &str = "Check system audio permission in System Settings, then try recording again.";
+
+fn check_deadline(deadline: tokio::time::Instant) -> Result<()> {
+    anyhow::ensure!(tokio::time::Instant::now() < deadline, SETUP_TIMEOUT);
+    Ok(())
+}
+
+async fn open_before<T: Send + 'static>(
+    deadline: tokio::time::Instant,
+    allow_mic_only: bool,
+    open: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<Option<T>> {
+    static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    check_deadline(deadline)?;
+    let guard = OPENING.try_lock().map_err(|_| anyhow::anyhow!(SETUP_TIMEOUT))?;
+    let task = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        check_deadline(deadline)?;
+        open()
+    });
+    let result = tokio::time::timeout_at(deadline, task)
+        .await.map_err(|_| anyhow::anyhow!(SETUP_TIMEOUT))??;
+    check_deadline(deadline)?;
+    match result {
+        Ok(stream) => Ok(Some(stream)),
+        Err(error) if allow_mic_only => {
+            warn!("System audio unavailable, using microphone only: {error}");
+            Ok(None)
+        }
+        Err(error) => Err(error.context("System audio unavailable. Check system audio permission or enable the microphone.")),
+    }
+}
+
 /// Core Audio speaker input using aggregate device + tap
 #[cfg(target_os = "macos")]
 pub struct CoreAudioCapture {
@@ -154,6 +189,7 @@ impl CoreAudioCapture {
     fn start_device(
         &self,
         ctx: &mut Box<AudioContext>,
+        deadline: Option<tokio::time::Instant>,
     ) -> Result<ca::hardware::StartedDevice<ca::AggregateDevice>> {
         extern "C" fn audio_proc(
             device: ca::Device,
@@ -220,6 +256,11 @@ impl CoreAudioCapture {
 
         info!("✅ CoreAudio: IO proc created with ID: {:?}", proc_id);
 
+        // A late grant must never start an expired recording.
+        if let Some(deadline) = deadline {
+            check_deadline(deadline)?;
+        }
+
         // Start the device
         info!("🎙️ CoreAudio: Starting audio device...");
         let started_device = ca::device_start(agg_device, Some(proc_id))
@@ -238,8 +279,20 @@ impl CoreAudioCapture {
         Ok(started_device)
     }
 
-    /// Create a stream from this capture
+    pub(crate) async fn prepare(
+        deadline: tokio::time::Instant,
+        allow_mic_only: bool,
+    ) -> Result<Option<CoreAudioStream>> {
+        open_before(deadline, allow_mic_only, move || {
+            Self::new()?.stream_until(Some(deadline))
+        }).await
+    }
+
     pub fn stream(self) -> Result<CoreAudioStream> {
+        self.stream_until(None)
+    }
+
+    fn stream_until(self, deadline: Option<tokio::time::Instant>) -> Result<CoreAudioStream> {
         info!("🎙️ CoreAudio: Creating CoreAudioStream...");
 
         // Get tap audio format
@@ -280,7 +333,7 @@ impl CoreAudioCapture {
         });
 
         info!("🎙️ CoreAudio: Starting audio device...");
-        let device = self.start_device(&mut ctx)?;
+        let device = self.start_device(&mut ctx, deadline)?;
 
         info!("✅ CoreAudio: CoreAudioStream created successfully!");
 
@@ -420,6 +473,34 @@ impl Stream for CoreAudioStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn system_permission_timeout_blocks_late_starts_even_with_mic_fallback() {
+        use tokio::time::{Duration, Instant};
+        let (release, blocked) = std::sync::mpsc::channel();
+        let (report, checked) = tokio::sync::oneshot::channel();
+        let deadline = Instant::now() + Duration::from_millis(150);
+        let result = open_before(deadline, true, move || {
+            let _ = blocked.recv_timeout(Duration::from_secs(3));
+            let _ = report.send(check_deadline(deadline).is_ok());
+            Ok(())
+        }).await;
+        assert!(result.is_err());
+        let later = Instant::now() + Duration::from_secs(3);
+        assert!(open_before(later, true, || Ok(())).await.is_err());
+        release.send(()).unwrap();
+        assert!(!checked.await.unwrap());
+        let mut ready = None;
+        while Instant::now() < later && ready.is_none() {
+            tokio::task::yield_now().await;
+            ready = open_before(later, false, || Ok(7)).await.ok().flatten();
+        }
+        assert_eq!(ready, Some(7));
+        let unavailable = || -> Result<()> { anyhow::bail!("denied") };
+        assert!(open_before(later, false, unavailable).await.is_err());
+        assert!(open_before(later, true, unavailable).await.unwrap().is_none());
+        assert!(open_before::<()>(deadline, true, || panic!("expired request")).await.is_err());
+    }
 
     #[tokio::test]
     #[cfg(target_os = "macos")]

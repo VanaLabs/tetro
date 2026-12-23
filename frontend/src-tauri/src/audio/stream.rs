@@ -165,6 +165,17 @@ impl AudioStream {
                 anyhow::anyhow!("Failed to create Core Audio stream: {}", e)
             })?;
 
+        Self::attach_core_audio_stream(device, state, device_type, recording_sender, core_stream)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn attach_core_audio_stream(
+        device: Arc<AudioDevice>,
+        state: Arc<RecordingState>,
+        device_type: DeviceType,
+        recording_sender: Option<mpsc::UnboundedSender<super::recording_state::AudioChunk>>,
+        core_stream: super::capture::CoreAudioStream,
+    ) -> Result<Self> {
         let sample_rate = core_stream.sample_rate();
         info!("✅ Stream: Core Audio stream created with sample rate: {} Hz", sample_rate);
 
@@ -377,6 +388,7 @@ impl AudioStreamManager {
         microphone_device: Option<Arc<AudioDevice>>,
         system_device: Option<Arc<AudioDevice>>,
         recording_sender: Option<mpsc::UnboundedSender<super::recording_state::AudioChunk>>,
+        #[cfg(target_os = "macos")] prepared: Option<super::capture::CoreAudioStream>,
     ) -> Result<()> {
         use super::capture::get_current_backend;
         let backend = get_current_backend();
@@ -403,7 +415,17 @@ impl AudioStreamManager {
         // Start system audio stream
         if let Some(sys_device) = system_device {
             info!("🔊 Creating system audio stream: {} (backend: {:?})", sys_device.name, backend);
-            match AudioStream::create(sys_device.clone(), self.state.clone(), DeviceType::System, recording_sender.clone()).await {
+            let create = || AudioStream::create(sys_device.clone(), self.state.clone(), DeviceType::System, recording_sender.clone());
+            #[cfg(target_os = "macos")]
+            let result = match prepared {
+                Some(stream) => AudioStream::attach_core_audio_stream(
+                    sys_device.clone(), self.state.clone(), DeviceType::System, recording_sender, stream,
+                ),
+                None => create().await,
+            };
+            #[cfg(not(target_os = "macos"))]
+            let result = create().await;
+            match result {
                 Ok(stream) => {
                     self.state.set_system_device(sys_device);
                     self.system_stream = Some(stream);
