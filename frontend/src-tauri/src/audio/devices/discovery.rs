@@ -114,7 +114,13 @@ pub async fn verify_microphone_access() -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
+    // Dropping a blocking task cannot dismiss the OS prompt. A retry
+    // must not create another device probe while that prompt is open.
+    static PROBE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     tokio::task::spawn_blocking(|| {
+        let _probe = PROBE.try_lock().map_err(|_| {
+            anyhow::anyhow!("Finish the microphone permission request, then try again.")
+        })?;
         let host = cpal::default_host();
         let Some(device) = host.default_input_device() else {
             // Let device resolution handle the existing system-audio-only fallback.

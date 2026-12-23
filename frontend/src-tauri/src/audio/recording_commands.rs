@@ -267,6 +267,33 @@ fn resolve_system_or_default(requested_name: Option<&str>) -> Option<Arc<super::
     }
 }
 
+// The webview gives up after 120 seconds. A CoreAudio permission prompt
+// can outlive that request. Expire the native setup first so the engine
+// lock is released and a late response cannot start a recording.
+#[cfg(target_os = "macos")]
+fn audio_setup_deadline() -> tokio::time::Instant {
+    tokio::time::Instant::now() + std::time::Duration::from_secs(60)
+}
+
+#[cfg(target_os = "macos")]
+async fn wait_for_audio_setup(
+    deadline: tokio::time::Instant,
+    setup: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+    const TIMEOUT: &str = "Recording did not start. Check microphone permission and audio devices, then try again.";
+    if tokio::time::Instant::now() >= deadline {
+        return Err(TIMEOUT.into());
+    }
+    tokio::time::timeout_at(deadline, setup)
+        .await
+        .map_err(|_| TIMEOUT.to_string())??;
+    // A synchronous device call may have blocked past the timer.
+    if tokio::time::Instant::now() >= deadline {
+        return Err(TIMEOUT.into());
+    }
+    Ok(())
+}
+
 /// Wake idle audio hardware before checking microphone callbacks, and finish
 /// validation before creating any recording resources.
 #[cfg(target_os = "macos")]
@@ -314,6 +341,8 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
         meeting_name
     );
 
+    #[cfg(target_os = "macos")]
+    let deadline = audio_setup_deadline();
     let engine_lifecycle_guard = super::common::acquire_engine_lifecycle_lock().await;
 
     // Check if already recording
@@ -373,7 +402,7 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     let system_device = resolve_system_or_default(preferred_system_name.as_deref());
 
     #[cfg(target_os = "macos")]
-    prepare_audio_for_recording(system_device.as_deref()).await?;
+    wait_for_audio_setup(deadline, prepare_audio_for_recording(system_device.as_deref())).await?;
 
     #[cfg(target_os = "macos")]
     let microphone_device = resolve_mic_or_default(&app, preferred_mic_name.as_deref());
@@ -469,6 +498,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
         mic_device_name, system_device_name, meeting_name
     );
 
+    #[cfg(target_os = "macos")]
+    let deadline = audio_setup_deadline();
     let engine_lifecycle_guard = super::common::acquire_engine_lifecycle_lock().await;
 
     // Check if already recording
@@ -514,7 +545,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     let system_device = resolve_system_or_default(system_device_name.as_deref());
 
     #[cfg(target_os = "macos")]
-    prepare_audio_for_recording(system_device.as_deref()).await?;
+    wait_for_audio_setup(deadline, prepare_audio_for_recording(system_device.as_deref())).await?;
 
     #[cfg(target_os = "macos")]
     let mic_device = resolve_mic_or_default(&app, mic_device_name.as_deref());
@@ -1550,4 +1581,38 @@ fn register_transcript_listener<R: Runtime>(app: &AppHandle<R>, manager: &Record
         }
     });
     *TRANSCRIPT_LISTENER_ID.lock().unwrap() = Some(listener);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod audio_setup_tests {
+    use super::wait_for_audio_setup;
+    use tokio::time::{Duration, Instant};
+
+    #[tokio::test]
+    async fn pending_permission_expires_and_releases_the_recording_gate() {
+        let gate = tokio::sync::Mutex::new(());
+        let (grant, response) = tokio::sync::oneshot::channel::<()>();
+        let attempt = async {
+            let _guard = gate.lock().await;
+            wait_for_audio_setup(Instant::now() + Duration::from_millis(20), async {
+                response.await.unwrap();
+                Ok(())
+            }).await
+        };
+        let result = tokio::time::timeout(Duration::from_secs(2), attempt).await.unwrap();
+        assert!(result.is_err());
+        assert!(gate.try_lock().is_ok());
+        assert!(grant.send(()).is_err());
+    }
+
+    #[tokio::test]
+    async fn expired_requests_skip_setup_and_timely_requests_keep_device_errors() {
+        assert!(wait_for_audio_setup(Instant::now(), async { panic!("stale setup") }).await.is_err());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert_eq!(wait_for_audio_setup(deadline, async { Ok(()) }).await, Ok(()));
+        assert_eq!(
+            wait_for_audio_setup(deadline, async { Err("device".into()) }).await,
+            Err("device".into())
+        );
+    }
 }
