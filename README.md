@@ -1,108 +1,122 @@
-# Tetro
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/tetro-dark.jpg">
+  <img src="docs/media/tetro-light.jpg" width="100%" alt="Tetro. The Midnight Radio transcript and summary sit side by side, with the same deadline highlighted at 00:22.">
+</picture>
 
-Tetro is developed by Vana Labs.
+<h1 align="center">Private notes with local&nbsp;AI</h1>
 
-Tetro is a desktop app for recording meetings, transcribing audio, and turning
-conversations into editable summaries and action items. It can use local models for
-transcription and summaries. If you choose an external AI provider, the content
-needed for that request is sent to that provider.
+<p align="center"><strong>Tetro is a free, open-source app for Apple&nbsp;silicon Macs and Windows&nbsp;11.</strong><br>Record calls without a meeting bot. Tetro transcribes and summarizes them on your computer.<br>Once you download the models, both steps work offline. No account or subscription required.</p>
 
-![Tetro recording, transcribing, and summarizing a fictional English meeting](docs/media/tetro-demo.gif)
+<p align="center">
+  <strong>Download Tetro 9.2.0</strong> ·
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.0/Tetro_9.2.0_aarch64.dmg">Mac · Apple silicon</a> &nbsp; / &nbsp;
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.0/Tetro_9.2.0_x64-setup.exe">Windows 11 x64</a> &nbsp; / &nbsp;
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.0/Tetro_9.2.0_arm64-setup.exe">Windows 11 ARM64</a>
+</p>
 
-Record, transcribe, choose a summary template, and write a summary with action items.
-[Download video (MP4)](https://github.com/VanaLabs/tetro/raw/refs/heads/main/docs/media/tetro-demo.mp4). This demo uses fictional meeting
-audio; recording and processing waits are sped up.
+<p align="center">
+  <a href="https://github.com/VanaLabs/tetro/raw/refs/heads/main/docs/media/tetro-trailer.mp4"><img width="49%" src="docs/media/trailer.png" alt="Meet Tetro. Download the 28-second trailer with English narration."></a>
+  <a href="https://github.com/VanaLabs/tetro/raw/refs/heads/main/docs/media/tetro-walkthrough.mp4"><img width="49%" src="docs/media/walkthrough.png" alt="How Tetro works. Download the 77-second product walkthrough with English narration."></a>
+</p>
 
-## Source and brand
+<p align="center"><sub>Click a video to download the MP4 with English narration and captions. <a href="docs/media/films.md">Read both transcripts</a></sub></p>
 
-Project-authored code and written documentation are available under the
-[MIT License](LICENSE.md). Third-party components keep their own licenses;
-see the notices bundled in the app. The **Tetro** name, wordmark, logos, app
-icons, and other identity artwork belong to **Vana Labs** and are
-reserved separately. See [BRAND.md](BRAND.md) before distributing a fork.
+<p align="center"><a href="#install-tetro">Installation help</a> · <a href="#what-stays-on-your-computer">How local AI works</a> · <a href="https://github.com/VanaLabs/tetro/releases/latest">Release notes and checksums</a></p>
 
-## Download
+## What stays on your computer
 
-| Platform | Download |
+Tetro uses local AI by default. One model turns speech into text and another writes your notes. Your recordings, transcripts and summaries stay on your computer unless a cloud backup or sync service copies them elsewhere.
+
+If you and your therapist agree to record a session, the **Therapy Visit** template gives you a personal recap with sections like **What We Discussed** and **Questions for Next Visit**.
+
+**Cloud summaries are optional.** If you choose a provider like OpenAI or Anthropic for summaries, Tetro sends it the transcript, template instructions and relevant vocabulary hints. [See all model options](#models-and-privacy).
+
+## Check a detail against the recording
+
+In the walkthrough, a podcast team sets three deadlines. The summary says the cover art is due Wednesday. Select that sentence and click **Listen** (the headphones icon). Tetro highlights the closest match in the transcript and plays the recording at **00:22**.
+
+![In Tetro, selecting the cover art deadline and clicking the headphones highlights the matching words in the transcript.](docs/media/listen.webp)
+
+Choose **Show in transcript** to read the surrounding conversation without starting playback. You can edit the transcript or summary directly. Keep **Save audio** on in **Settings → Recordings** for playback and retranscription.
+
+## Recording and importing
+
+- **Record both sides without a meeting bot.** Get everyone’s permission, then record your microphone and computer audio together. The Tetro logo shows live audio levels. You can mute either source or pause and resume recording.
+- **Flag a decision.** Click **Highlight** or use the **Mark a moment** shortcut. Tetro marks the last 30 seconds and asks the summary model to cover that moment.
+- **Stay in your call.** Use a global shortcut to start or stop recording without switching apps. On Mac, turn on **Notice calls** to see a dot in the menu bar and a notification when another app activates your microphone.
+- **Import an existing file.** Press `⌘O` on Mac or `Ctrl+O` on Windows to import audio or the audio track of a video. Choose the spoken language and transcription model for that file.
+
+## After the conversation
+
+![A close-up of Tetro’s summary templates, the three Midnight Radio action items, and PDF and Markdown export options.](docs/media/follow-up.jpg)
+
+| Task | In Tetro |
 | --- | --- |
-| Windows 11, Intel or AMD | [Tetro 9.2.0 for Windows x64](https://github.com/VanaLabs/tetro/releases/download/v9.2.0/Tetro_9.2.0_x64-setup.exe) |
-| Windows 11, ARM processor | [Tetro 9.2.0 for Windows ARM64](https://github.com/VanaLabs/tetro/releases/download/v9.2.0/Tetro_9.2.0_arm64-setup.exe) |
-| Apple Silicon Mac | [Tetro 9.2.0 for macOS](https://github.com/VanaLabs/tetro/releases/download/v9.2.0/Tetro_9.2.0_aarch64.dmg) |
+| Find a quote | Search across meeting titles, transcripts and summaries. Click a timestamp, skip ten seconds or change the playback speed. |
+| Correct a name | Edit a line and save spellings in **Names & terms** as hints for Whisper and summaries. Optional speaker labels in Beta use text clues and need review. |
+| Try another language or model | Retranscribe saved audio. Tetro keeps edits and highlights, and you can inspect previous versions. |
+| Write the notes | Choose **Write summary** when you need it. Automatic summaries are off by default. Turn them on for one recording or change the default in Settings. You can choose a different language for the summary. |
+| Reuse a format | Pick one of 11 templates, including Interview, Podcast and Team Meeting. Describe a custom format for the model to draft, build one yourself or share a template as JSON. |
+| Follow up | **Action items** collects tasks from your summaries. Filter by person or date, set a deadline or edit a task. Check it off to move it to **Done**. |
+| Share a copy | Copy the summary or save a PDF or Markdown file, with or without the transcript. |
+| Recover work | Restore deleted meetings from **Trash**. If a recording stops unexpectedly, Tetro can recover the audio it already saved. |
 
-## Install on Windows
+## Models and privacy
 
-1. Choose **x64** for an Intel or AMD processor, or **ARM64** for an ARM processor. You can check **Settings → System → About → System type**.
-2. Download the matching `-setup.exe` and run it. Tetro installs for your Windows account.
-3. Open **Tetro** and complete setup to download your transcription and summary models.
+Open **Settings → Models** to pick a transcription model and a summary model. The [walkthrough](docs/media/films.md#how-tetro-works) uses Cohere Transcribe 2 Nano for speech and Qwen 3.5 2B for notes.
 
-Windows 11 is required. The installers have signed updater packages but no Windows Authenticode publisher certificate, so Windows may show an unknown-publisher or SmartScreen notice. Use only the files from **VanaLabs/tetro**; their checksums are in `SHA256SUMS` on the release page. Do not disable Windows security globally.
+| Task | Available choices |
+| --- | --- |
+| Local transcription | **Parakeet** (English only or 25 languages), **Cohere Transcribe 2 Nano** (14 languages) and **FastConformer** (Armenian). **Whisper Tiny** comes with Tetro. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
+| Local summaries | **Qwen 3.5** (2B or 4B) and **Gemma 3** (1B or 4B). Start with Qwen 3.5 2B. |
+| Optional connections | **Ollama** can run on your computer. You can also connect an OpenAI-compatible server, **OpenAI’s GPT models**, **Anthropic’s Claude**, **OpenRouter** or **Groq**. Remote services may charge for use. |
 
-## Install on your Mac
+Tetro checks model files in its catalog against known SHA-256 checksums. It stores saved API keys in your operating system’s credential store and requires HTTPS when sending transcripts or API keys to remote providers.
 
-1. Download **Tetro_9.2.0_aarch64.dmg** from the assets below. Choose the DMG, not “Source code” or the updater archive.
-2. Open the downloaded DMG, then **drag Tetro onto Applications** in that window. Wait for the copy to finish.
-3. Open **Finder → Applications → Tetro**. You can eject the Tetro disk image afterward.
-4. If macOS says Apple cannot check Tetro or the developer cannot be verified, dismiss that message with **Done** (or **OK**, depending on macOS). Keep the app in Applications.
-5. Open **Apple menu  → System Settings → Privacy & Security**. Scroll down to **Security**. Find the message about Tetro being blocked and click **Open Anyway**.
-6. Confirm with your Mac password or Touch ID if asked, then click **Open** in the confirmation. Tetro’s setup should appear.
+Tetro has no usage analytics. Model downloads contact the distributor. Update checks contact GitHub without sending meeting content. [Read the privacy policy](PRIVACY_POLICY.md).
 
-**Don’t see Open Anyway?** First try opening Tetro from Applications once, then return to Privacy & Security. The button appears after macOS blocks a launch. A managed work Mac may require help from its administrator.
+## Install Tetro
 
-![Apple’s example of Privacy & Security, with Open Anyway highlighted](https://cdsassets.apple.com/live/7WUAS350/images/macos/sequoia/macos-sequoia-system-settings-privacy-and-security-open-app-anyway.png)
+Choose **Apple silicon** for Mac, **x64** for Intel or AMD PCs, or **ARM64** for Windows on ARM. [Get the installers and SHA256SUMS](https://github.com/VanaLabs/tetro/releases/tag/v9.2.0). To update an existing installation, finish recording and open **About → Check for updates**.
 
-*Screenshot: Apple Support. “Example App” will be “Tetro” on your Mac; the layout may differ by macOS version.* [Apple’s full instructions](https://support.apple.com/en-us/102445).
+<details>
+<summary><strong>Mac · Apple silicon</strong> · Computer audio requires macOS 14.4 or later</summary>
 
-Tetro is ad-hoc signed and not Apple-notarized. These steps apply to the unidentified-developer warning for your download from **VanaLabs/tetro**. If macOS instead reports malware or a damaged app, stop and report the exact message.
+Open the DMG, drag Tetro into Applications, then eject the disk image. Open Tetro in Applications and follow setup.
 
-This installer is for **Apple Silicon Macs**. Computer-audio capture requires macOS 14.4 or later.
+Tetro is ad-hoc signed without Apple notarization. If macOS cannot verify the developer, see the [illustrated installation guide](docs/INSTALL.md) and [Apple’s instructions](https://support.apple.com/en-us/102445). If macOS reports malware or a damaged app, stop and report the exact message.
 
-Onboarding helps you set up permissions and download Parakeet for transcription
-and Qwen 3.5 2B for summaries. This release includes Windows x64, Windows ARM64
-and Apple Silicon macOS installers. Intel Mac and Linux installers are not included.
+</details>
 
-## Source layout
+<details>
+<summary><strong>Windows 11</strong> · Intel, AMD and ARM</summary>
 
-The frontend is in `frontend/src/`, and the native Tauri app is in
-`frontend/src-tauri/`. This repository holds the consumer app source. Model
-weights and platform-specific sidecar executables are not committed. A native
-build needs those resources in the paths listed in
-`frontend/src-tauri/tauri.conf.json`.
+Check **Settings → System → About → System type**. Run the matching setup file, then open Tetro and follow setup to download your models.
 
-From `frontend/`, the main checks are:
+Tetro signs its updater packages separately. The Windows installers have no Authenticode publisher certificate, so Windows may show an unknown-publisher or SmartScreen notice. Use the official VanaLabs downloads, compare the checksum with SHA256SUMS and keep Windows security enabled.
+
+</details>
+
+<details>
+<summary><strong>Build and test the source</strong></summary>
+
+The frontend lives in [frontend/src](frontend/src) and the Rust backend in [frontend/src-tauri](frontend/src-tauri). A native build needs the model files and platform tools listed in [the Tauri configuration](frontend/src-tauri/tauri.conf.json). Those resources are distributed separately.
+
+Run these checks in the repository root.
 
 ```sh
-pnpm typecheck
-pnpm test
-pnpm build
+pnpm --dir frontend typecheck
+pnpm --dir frontend test
+pnpm --dir frontend build
+cargo test --workspace --locked
 ```
 
-The Rust tests run from the repository root:
+See the [release guide](docs/RELEASING.md) for packaging and updater signatures. The app checks GitHub Releases. Users choose when to install updates.
 
-```sh
-cargo test --lib --manifest-path frontend/src-tauri/Cargo.toml
-```
+</details>
 
-The original copyright notice and third-party license notices remain in
-[LICENSE.md](LICENSE.md) and the app's Licenses panel.
+## Vana Labs
 
-## Releases and updates
+Tetro is developed by [Vana Labs](https://github.com/VanaLabs). [Issues](https://github.com/VanaLabs/tetro/issues) and [contributions](CONTRIBUTING.md) are welcome.
 
-The app checks GitHub Releases and lets users choose when to download and
-install updates. Release builds need signed updater artifacts and `latest.json`;
-a source push alone does not update installed apps. See
-[the release guide](docs/RELEASING.md) for packaging, signing, and publication.
-Updater packages are signed separately from Apple code signing. An end-to-end
-upgrade from the first release is still pending validation.
-
-## Privacy
-
-Recordings, transcripts, and summaries are stored locally. Downloading a model
-contacts its distributor. External AI providers process the content you send
-to them. Read [the privacy policy](PRIVACY_POLICY.md) and the app's provider
-settings before using an external service.
-
-## Contributing
-
-Issues and patches are welcome. See
-[CONTRIBUTING.md](CONTRIBUTING.md). Contributions to the project code are under
-MIT; contributions do not grant rights to the Tetro brand.
+The project’s code and written documentation use the [MIT License](LICENSE.md). Third-party components retain their own licenses. The Tetro name, wordmark, icons and identity artwork belong to Vana Labs. See the [brand guidelines](BRAND.md) before distributing a fork.

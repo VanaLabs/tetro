@@ -13,6 +13,8 @@
 !.yarn/releases
 !.yarn/versions
 *.mp4
+!/docs/media/tetro-trailer.mp4
+!/docs/media/tetro-walkthrough.mp4
 
 # testing
 /coverage
