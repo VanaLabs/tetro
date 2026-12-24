@@ -22,6 +22,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Request {
+    CountTokens {
+        prompt: String,
+        context_size: u32,
+        model_path: PathBuf,
+    },
     Generate {
         prompt: String,
         max_tokens: Option<i32>,
@@ -44,6 +49,7 @@ enum Request {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Response {
+    TokenCount { tokens: usize },
     Response { text: String, error: Option<String> },
     Pong,
     Goodbye,
@@ -345,6 +351,13 @@ impl ModelState {
         Ok(())
     }
 
+    // Planning and inference must count exactly the same special tokens.
+    fn tokenize(&self, prompt: &str) -> Result<Vec<llama_cpp_2::token::LlamaToken>> {
+        self.model.as_ref().context("Model not loaded")?
+            .str_to_token(prompt, AddBos::Always)
+            .context("failed to tokenize prompt")
+    }
+
     fn generate(
         &mut self,
         prompt: String,
@@ -364,9 +377,7 @@ impl ModelState {
             })
             .unwrap_or(2);
 
-        let tokens_list = model
-            .str_to_token(&prompt, AddBos::Always)
-            .with_context(|| "failed to tokenize prompt")?;
+        let tokens_list = self.tokenize(&prompt)?;
 
         eprintln!("📝 Tokenized prompt: {} tokens", tokens_list.len());
 
@@ -588,6 +599,15 @@ fn main() -> Result<()> {
 
                 // Parse request
                 match serde_json::from_str::<Request>(line) {
+                    Ok(Request::CountTokens { prompt, context_size, model_path }) => {
+                        state.update_activity();
+                        let result = state.load_model_if_needed(model_path, context_size)
+                            .and_then(|_| state.tokenize(&prompt));
+                        match result {
+                            Ok(tokens) => send_response(&Response::TokenCount { tokens: tokens.len() })?,
+                            Err(e) => send_response(&Response::Error { message: e.to_string() })?,
+                        }
+                    }
                     Ok(Request::Generate {
                         prompt,
                         max_tokens,

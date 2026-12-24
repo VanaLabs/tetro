@@ -3,6 +3,9 @@
 //! The webview may only read files the asset protocol allows. Rather than opening whole
 //! folders, this looks the meeting up by id and allows exactly its audio file.
 
+#[cfg(target_os = "macos")]
+pub(crate) mod macos;
+
 use crate::state::AppState;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, Runtime};

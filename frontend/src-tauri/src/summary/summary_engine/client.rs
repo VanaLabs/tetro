@@ -23,6 +23,11 @@ use super::sidecar::SidecarManager;
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Request {
+    CountTokens {
+        prompt: String,
+        context_size: u32,
+        model_path: PathBuf,
+    },
     Generate {
         prompt: String,
         max_tokens: Option<i32>,
@@ -43,6 +48,7 @@ enum Request {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Response {
+    TokenCount { tokens: usize },
     Response { text: String, error: Option<String> },
     Error { message: String },
 }
@@ -153,6 +159,42 @@ pub async fn generate_with_builtin(
     temperature: Option<f32>,
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<String> {
+    match run_builtin(app_data_dir, model_name, system_prompt, user_prompt,
+        Some(GenerationOptions { max_tokens, temperature }), cancellation_token).await? {
+        Response::Response { text, .. } => Ok(text),
+        _ => Err(anyhow!("Expected generated text from the local model")),
+    }
+}
+
+/// Count the complete chat prompt with the same model, verification, queue
+/// and cancellation handling as generation, without allocating a KV cache.
+pub(crate) async fn count_prompt_tokens(
+    app_data_dir: &PathBuf,
+    model_name: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    cancellation_token: Option<&CancellationToken>,
+) -> Result<usize> {
+    match run_builtin(app_data_dir, model_name, system_prompt, user_prompt,
+        None, cancellation_token).await? {
+        Response::TokenCount { tokens } => Ok(tokens),
+        _ => Err(anyhow!("Expected a token count from the local model")),
+    }
+}
+
+struct GenerationOptions {
+    max_tokens: Option<u32>,
+    temperature: Option<f32>,
+}
+
+async fn run_builtin(
+    app_data_dir: &PathBuf,
+    model_name: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    generation: Option<GenerationOptions>,
+    cancellation_token: Option<&CancellationToken>,
+) -> Result<Response> {
     let _slot = generation_slot(cancellation_token).await?;
     // Yield between local summary requests. Do not evict a running request
     // or make the recorder wait for generation to finish.
@@ -216,20 +258,28 @@ pub async fn generate_with_builtin(
     }
 
     // Prepare generation request with model-specific sampling parameters
-    let sampling = model_def.sampling.sanitize_for_llama_helper();
-    let request = Request::Generate {
-        prompt: formatted_prompt,
-        max_tokens: Some(max_tokens.map(|n| n.min(i32::MAX as u32) as i32).unwrap_or(models::DEFAULT_MAX_TOKENS)),
-        context_size: Some(model_def.context_size),
-        model_path: Some(model_path.to_string_lossy().to_string()),
-        temperature: Some(temperature.filter(|t| t.is_finite()).map(|t| t.clamp(0.0, 2.0)).unwrap_or(sampling.temperature)),
-        top_k: Some(sampling.top_k),
-        top_p: Some(sampling.top_p),
-        presence_penalty: Some(sampling.presence_penalty),
-        frequency_penalty: Some(sampling.frequency_penalty),
-        repeat_penalty: Some(sampling.repeat_penalty),
-        penalty_last_n: Some(sampling.penalty_last_n),
-        stop_tokens: Some(sampling.stop_tokens),
+    let request = if let Some(GenerationOptions { max_tokens, temperature }) = generation {
+        let sampling = model_def.sampling.sanitize_for_llama_helper();
+        Request::Generate {
+            prompt: formatted_prompt,
+            max_tokens: Some(max_tokens.map(|n| n.min(i32::MAX as u32) as i32).unwrap_or(models::DEFAULT_MAX_TOKENS)),
+            context_size: Some(model_def.context_size),
+            model_path: Some(model_path.to_string_lossy().to_string()),
+            temperature: Some(temperature.filter(|t| t.is_finite()).map(|t| t.clamp(0.0, 2.0)).unwrap_or(sampling.temperature)),
+            top_k: Some(sampling.top_k),
+            top_p: Some(sampling.top_p),
+            presence_penalty: Some(sampling.presence_penalty),
+            frequency_penalty: Some(sampling.frequency_penalty),
+            repeat_penalty: Some(sampling.repeat_penalty),
+            penalty_last_n: Some(sampling.penalty_last_n),
+            stop_tokens: Some(sampling.stop_tokens),
+        }
+    } else {
+        Request::CountTokens {
+            prompt: formatted_prompt,
+            context_size: model_def.context_size,
+            model_path,
+        }
     };
 
     let request_json = serde_json::to_string(&request)?;
@@ -270,15 +320,9 @@ pub async fn generate_with_builtin(
         .with_context(|| format!("Failed to parse response: {}", response_json))?;
 
     match response {
-        Response::Response { text, error } => {
-            if let Some(err_msg) = error {
-                Err(anyhow!("Generation failed: {}", err_msg))
-            } else {
-                log::info!("Generation completed: {} chars", text.len());
-                Ok(text)
-            }
-        }
+        Response::Response { error: Some(message), .. } => Err(anyhow!(message)),
         Response::Error { message } => Err(anyhow!("Sidecar error: {}", message)),
+        success => Ok(success),
     }
 }
 
@@ -338,6 +382,21 @@ pub async fn is_sidecar_healthy() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_count_protocol_uses_the_selected_model() {
+        let request = Request::CountTokens {
+            prompt: "Բարեւ".into(),
+            model_path: "example.gguf".into(),
+            context_size: 32768,
+        };
+        let request = serde_json::to_value(request).unwrap();
+        assert_eq!(request["type"], "count_tokens");
+        assert_eq!(request["model_path"], "example.gguf");
+        assert_eq!(request["context_size"], 32768);
+        let response: Response = serde_json::from_str(r#"{"type":"token_count","tokens":48369}"#).unwrap();
+        assert!(matches!(response, Response::TokenCount { tokens: 48369 }));
+    }
 
     #[test]
     fn test_request_serialization() {

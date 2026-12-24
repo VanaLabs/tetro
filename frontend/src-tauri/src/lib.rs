@@ -500,6 +500,12 @@ pub fn run() {
     log::set_max_level(log::LevelFilter::Info);
 
     let mut builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.register_asynchronous_uri_scheme_protocol(
+            "tetro-audio", meeting_media::macos::serve,
+        );
+    }
 
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     {

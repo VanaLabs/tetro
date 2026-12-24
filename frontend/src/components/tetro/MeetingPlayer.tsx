@@ -40,7 +40,12 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
     if (!meetingId) return;
     let cancelled = false;
     invoke<string | null>('api_meeting_audio_path', { meetingId })
-      .then(path => { if (!cancelled && path) setSrc(convertFileSrc(path)); })
+      .then(path => {
+        if (cancelled || !path) return;
+        // WebKit needs the entire MP4 sample table in a single range response.
+        const useMediaProtocol = navigator.userAgent.includes('Mac') && /\.(mp4|m4a)$/i.test(path);
+        setSrc(convertFileSrc(path, useMediaProtocol ? 'tetro-audio' : 'asset'));
+      })
       .finally(() => { if (!cancelled) setChecked(true); })
       .catch(() => { if (!cancelled) setAudioError('Couldn’t open the recording. Your transcript and summary are still available.'); });
     return () => { cancelled = true; };
@@ -63,13 +68,13 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
 
   return <PlaybackContext.Provider value={value}>
     {children}
-    {audioError && <div className="tetro-player-error" role="alert"><span>{audioError}</span><button className="tetro-link" onClick={() => setRetry(n => n + 1)}>Try again</button><button className="tetro-link" onClick={() => { void invoke('open_meeting_folder', { meetingId }).catch(() => setAudioError('The recording folder is unavailable. The audio may have been moved or deleted; your transcript and summary are safe.')); }}>Open recording folder</button></div>}
+    {audioError && <div className="tetro-player-error" role="alert"><span>{audioError}</span><button className="tetro-link" onClick={() => setRetry(n => n + 1)}>Try again</button><button className="tetro-link" onClick={() => { void invoke('open_meeting_folder', { meetingId }).catch(() => setAudioError('Tetro couldn’t open the recording folder. Your transcript and summary are still available.')); }}>Open recording folder</button></div>}
     {src && !failed && <div className="tetro-player" role="group" aria-label="Recording playback">
       <audio ref={audio} src={src} preload="metadata"
         onTimeUpdate={e => setTime(e.currentTarget.currentTime)}
         onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = speed; }}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
-        onError={() => { setFailed(true); setAudioError('This audio file couldn’t be played. It may have been moved or deleted.'); }} />
+        onError={() => { setFailed(true); setAudioError('Tetro couldn’t play this recording. Try again or open it in another player.'); }} />
       <button className="tetro-player-btn" onClick={() => seek(time - 10, playing)} aria-label="Back 10 seconds" title="Back 10 seconds"><RotateCcw /><span aria-hidden="true">10</span></button>
       <button className="tetro-player-btn is-main" onClick={toggle} aria-label={playing ? 'Pause' : 'Play recording'} title={playing ? 'Pause' : 'Play recording'}>{playing ? <Pause /> : <Play />}</button>
       <button className="tetro-player-btn" onClick={() => seek(time + 10, playing)} aria-label="Forward 10 seconds" title="Forward 10 seconds"><RotateCw /><span aria-hidden="true">10</span></button>

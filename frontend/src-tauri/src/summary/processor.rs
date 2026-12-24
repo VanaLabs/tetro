@@ -254,6 +254,69 @@ fn build_combine_summary_user_prompt(combined_text: &str) -> String {
         "{ENGLISH_BASE_SUMMARY_INSTRUCTION}\n\nThe following are consecutive summaries of a recording. Combine them into a coherent, detailed summary that retains important points, examples, questions and answers, and any stated decisions or commitments. Do not include reasoning, self-correction, or meta-commentary — output only the summary content.\n\n<summaries>\n{combined_text}\n</summaries>"
     )
 }
+const CHUNK_SYSTEM: &str = "You accurately summarize recordings and conversations.";
+const COMBINE_SYSTEM: &str = "You accurately combine consecutive summaries of a recording.";
+
+fn final_report_user_prompt(content: &str, custom_prompt: &str) -> String {
+    let mut prompt = format!("<transcript_chunks>\n{content}\n</transcript_chunks>\n");
+    if !custom_prompt.is_empty() {
+        prompt.push_str("\n\nUser Provided Context:\n\n<user_context>\n");
+        prompt.push_str(custom_prompt);
+        prompt.push_str("\n</user_context>");
+    }
+    prompt
+}
+
+fn prompt_fits(tokens: usize, context: u32, max_tokens: Option<u32>) -> bool {
+    let output = max_tokens.unwrap_or(super::summary_engine::models::DEFAULT_MAX_TOKENS as u32);
+    tokens > 0 && tokens <= context.saturating_sub(output) as usize
+}
+
+// Keep chronological order. Only subdivide a part that fails the actual
+// prompt check, never assume that adjacent parts have the same token density.
+async fn fit_parts<'a, T: ?Sized, F, Fut>(
+    input: &'a T,
+    fits: F,
+    split: impl Fn(&'a T) -> Option<(&'a T, &'a T)>,
+) -> Result<Vec<&'a T>, String>
+where
+    F: Fn(&'a T) -> Fut,
+    Fut: Future<Output = Result<bool, String>>,
+{
+    let mut pending = vec![input];
+    let mut parts = Vec::new();
+    while let Some(part) = pending.pop() {
+        if fits(part).await? {
+            parts.push(part);
+        } else {
+            let (left, right) = split(part).ok_or("The local model cannot fit this summary request.")?;
+            pending.push(right);
+            pending.push(left);
+        }
+    }
+    Ok(parts)
+}
+
+fn split_transcript(text: &str) -> Option<(&str, &str)> {
+    // Prefer a complete timestamped line near the middle, then a word, then
+    // a Unicode character for unspaced languages or a single long word.
+    let mid = text.len() / 2;
+    let boundary = text.char_indices().skip(1).min_by_key(|&(i, _)| {
+        let distance = i.abs_diff(mid);
+        let priority = if distance > mid / 2 {
+            3
+        } else if text[..i].ends_with('\n') {
+            0
+        } else if text[..i].ends_with(char::is_whitespace) {
+            1
+        } else {
+            2
+        };
+        (priority, distance)
+    })?.0;
+    Some(text.split_at(boundary))
+}
+
 fn build_final_report_system_prompt(
     section_instructions: &str,
     clean_template_markdown: &str,
@@ -450,7 +513,6 @@ where
     // Factual extraction benefits from restrained sampling, including built-in models.
     let temperature = temperature.or(Some(0.2));
 
-    let total_tokens = rough_token_count(text);
     let (mut english_markdown, successful_chunk_count, mut reasoning_stripped) =
         if is_brief_transcript(text) {
             (brief_recording_markdown(text), 1_i64, false)
@@ -463,10 +525,48 @@ where
             let successful_chunk_count;
             let mut stage_reasoning_stripped = false;
 
-            if (provider == &LLMProvider::Ollama || provider == &LLMProvider::BuiltInAI)
-                && total_tokens >= token_threshold
-            {
-                let chunks = chunk_text(text, token_threshold - 300, 100);
+            let mut grounded_template = template.clone();
+            grounded_template.sections.retain(|section| !super::template_builder::has_invented_person(section, text));
+            let final_system_prompt = build_final_report_system_prompt(
+                &grounded_template.to_section_instructions(),
+                &grounded_template.to_markdown_structure(),
+            );
+            // Include the template, user instructions, chat markers and output
+            // allowance. Character estimates badly undercount some languages.
+            let builtin = provider == &LLMProvider::BuiltInAI;
+            let fits = |system: &str, user: String| {
+                let system = system.to_owned();
+                async move {
+                    if !builtin {
+                        return Ok::<bool, String>(true);
+                    }
+                    use super::summary_engine::{client, models};
+                    let model = models::get_model_by_name(model_name)
+                        .ok_or_else(|| format!("Unknown model: {model_name}"))?;
+                    let dir = app_data_dir.ok_or("Missing local model directory")?;
+                    let tokens = client::count_prompt_tokens(
+                        dir, model_name, &system, &user, cancellation_token,
+                    ).await.map_err(|e| e.to_string())?;
+                    Ok(prompt_fits(tokens, model.context_size, max_tokens))
+                }
+            };
+            let final_fits = |content: &str| {
+                fits(&final_system_prompt, final_report_user_prompt(content, custom_prompt))
+            };
+            let too_long = "The template or extra instructions leave too little room for a summary. Shorten them and try again.";
+            let chunks = if builtin && !final_fits(text).await? {
+                if !final_fits("").await? {
+                    return Err(too_long.into());
+                }
+                fit_parts(text, |part| fits(CHUNK_SYSTEM, build_chunk_summary_user_prompt(part)),
+                    split_transcript).await?.into_iter().map(str::to_owned).collect()
+            } else if provider == &LLMProvider::Ollama && rough_token_count(text) >= token_threshold {
+                chunk_text(text, token_threshold.saturating_sub(300).max(1), 100)
+            } else {
+                Vec::new()
+            };
+
+            if !chunks.is_empty() {
                 let num_chunks = chunks.len();
                 let mut chunk_summaries = Vec::with_capacity(num_chunks);
                 for (index, chunk) in chunks.iter().enumerate() {
@@ -476,7 +576,7 @@ where
                     let prompt = build_chunk_summary_user_prompt(chunk);
                     for attempt in 1..=MAX_CHUNK_ATTEMPTS {
                         let result = match generate_summary(
-                            client, provider, model_name, api_key, "You accurately summarize recordings and conversations.",
+                            client, provider, model_name, api_key, CHUNK_SYSTEM,
                             &prompt, ollama_endpoint, custom_openai_endpoint, max_tokens, temperature,
                             top_p, app_data_dir, cancellation_token,
                         )
@@ -535,41 +635,47 @@ where
                     return Err("Multi-level summarization failed: No chunks were processed successfully.".to_string());
                 }
                 successful_chunk_count = chunk_summaries.len() as i64;
-                content_to_summarize = if chunk_summaries.len() == 1 {
-                    chunk_summaries.remove(0)
-                } else {
-                    let prompt = build_combine_summary_user_prompt(&chunk_summaries.join("\n---\n"));
-                    let completion = generate_summary(
-                        client, provider, model_name, api_key,
-                        "You accurately combine consecutive summaries of a recording.", &prompt,
-                        ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
-                        app_data_dir, cancellation_token,
-                    )
-                    .await?;
-                    let cleaned = clean_llm_markdown_detailed(&completion.content);
-                    stage_reasoning_stripped |=
-                        completion.reasoning_stripped || cleaned.reasoning_stripped;
-                    require_visible_markdown("Combined summary", &cleaned)?;
-                    cleaned.markdown
-                };
+                // For very long recordings the intermediate summaries may
+                // themselves exceed context. Reduce fitting groups in order.
+                while chunk_summaries.len() > 1 {
+                    let groups = fit_parts(
+                        chunk_summaries.as_slice(),
+                        |group| fits(COMBINE_SYSTEM, build_combine_summary_user_prompt(&group.join("\n---\n"))),
+                        |group| (group.len() > 1).then(|| group.split_at(group.len() / 2)),
+                    ).await?;
+                    if groups.len() == chunk_summaries.len() {
+                        return Err("The local model cannot combine these summary sections.".into());
+                    }
+                    let mut reduced = Vec::with_capacity(groups.len());
+                    for group in groups {
+                        if group.len() == 1 {
+                            reduced.push(group[0].clone());
+                            continue;
+                        }
+                        let prompt = build_combine_summary_user_prompt(&group.join("\n---\n"));
+                        let completion = generate_summary(
+                            client, provider, model_name, api_key, COMBINE_SYSTEM, &prompt,
+                            ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
+                            app_data_dir, cancellation_token,
+                        ).await?;
+                        let cleaned = clean_llm_markdown_detailed(&completion.content);
+                        stage_reasoning_stripped |=
+                            completion.reasoning_stripped || cleaned.reasoning_stripped;
+                        require_visible_markdown("Combined summary", &cleaned)?;
+                        reduced.push(cleaned.markdown);
+                    }
+                    chunk_summaries = reduced;
+                }
+                content_to_summarize = chunk_summaries.remove(0);
+                if builtin && !final_fits(&content_to_summarize).await? {
+                    return Err(too_long.into());
+                }
             } else {
                 successful_chunk_count = 1;
             }
 
             info!("Generating final markdown report with template: {}", template_id);
-            let mut grounded_template = template.clone();
-            grounded_template.sections.retain(|section| !super::template_builder::has_invented_person(section, text));
-            let final_system_prompt = build_final_report_system_prompt(
-                &grounded_template.to_section_instructions(),
-                &grounded_template.to_markdown_structure(),
-            );
-            let mut final_user_prompt =
-                format!("<transcript_chunks>\n{content_to_summarize}\n</transcript_chunks>\n");
-            if !custom_prompt.is_empty() {
-                final_user_prompt.push_str("\n\nUser Provided Context:\n\n<user_context>\n");
-                final_user_prompt.push_str(custom_prompt);
-                final_user_prompt.push_str("\n</user_context>");
-            }
+            let final_user_prompt = final_report_user_prompt(&content_to_summarize, custom_prompt);
             let completion = generate_summary(
                 client, provider, model_name, api_key, &final_system_prompt, &final_user_prompt,
                 ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
@@ -685,6 +791,33 @@ async fn run_markdown_transform(
     Ok(cleaned)
 }
 
+// A stalled decoder can fill the entire answer with a repeated word or
+// phrase. Whitespace and Markdown separators alone are not evidence of a loop.
+fn translation_repeats(text: &str) -> bool {
+    let words: Vec<_> = text.split_whitespace().collect();
+    (1..=6).any(|width| words.windows(width * 8).any(|window| {
+        window[0].chars().any(char::is_alphabetic)
+            && window[width..] == window[..window.len() - width]
+    }))
+}
+
+fn split_translation(text: &str) -> Option<(&str, &str, &str)> {
+    if text.contains("```") || text.contains("~~~") {
+        return None;
+    }
+    let mid = text.len() / 2;
+    for separator in ["\n\n", "\n", ". "] {
+        let Some((index, _)) = text.match_indices(separator)
+            .filter(|(i, _)| *i > 0 && *i + separator.len() < text.len())
+            .min_by_key(|(i, _)| i.abs_diff(mid)) else { continue };
+        let end = index + separator.len();
+        // Keep sentence punctuation with the text being translated.
+        let cut = if separator == ". " { index + 1 } else { index };
+        return Some((&text[..cut], &text[cut..end], &text[end..]));
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn translate_markdown(
     client: &Client,
@@ -702,17 +835,41 @@ async fn translate_markdown(
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<CleanedLlmMarkdown, String> {
     let system_prompt = translation_system_prompt(target_language);
-    let user_prompt = format!(
-        "Translate the following Markdown document into {target_language}. Return ONLY the translated Markdown, nothing else.\n\n<document>\n{english_markdown}\n</document>"
-    );
-    let cleaned = run_markdown_transform(
-        client, provider, model_name, api_key, &system_prompt, &user_prompt, "Translation pass",
-        ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p, app_data_dir,
-        cancellation_token,
-    )
-    .await?;
-    require_visible_markdown("Translation", &cleaned)?;
-    Ok(cleaned)
+    let local = provider == &LLMProvider::BuiltInAI;
+    let mut pending = vec![(english_markdown, "", false)];
+    let mut result = CleanedLlmMarkdown { markdown: String::new(), reasoning_stripped: false };
+    while let Some((part, suffix, retried)) = pending.pop() {
+        // Keep long local translations within a single answer even when the
+        // target language uses several times as many tokens as English.
+        let split = local.then(|| split_translation(part)).flatten();
+        if let Some((left, separator, right)) = split.filter(|_| part.chars().count() > 1000) {
+            pending.push((right, suffix, false));
+            pending.push((left, separator, false));
+            continue;
+        }
+        let user_prompt = format!(
+            "Translate the following Markdown document into {target_language}. Return ONLY the translated Markdown, nothing else.\n\n<document>\n{part}\n</document>"
+        );
+        let cleaned = run_markdown_transform(
+            client, provider, model_name, api_key, &system_prompt, &user_prompt, "Translation pass",
+            ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p, app_data_dir,
+            cancellation_token,
+        ).await?;
+        require_visible_markdown("Translation", &cleaned)?;
+        if local && translation_repeats(&cleaned.markdown) && !translation_repeats(part) {
+            if let Some((left, separator, right)) = split.filter(|_| !retried) {
+                pending.push((right, suffix, true));
+                pending.push((left, separator, true));
+                continue;
+            }
+            // Fail the whole transform so the English checkpoint remains retryable.
+            return Err("The local translation repeated itself.".into());
+        }
+        result.reasoning_stripped |= cleaned.reasoning_stripped;
+        result.markdown.push_str(&cleaned.markdown);
+        result.markdown.push_str(suffix);
+    }
+    Ok(result)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -745,6 +902,70 @@ async fn normalize_markdown_to_english(
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn detects_runaway_translation_but_allows_normal_repetition() {
+        assert!(translation_repeats(&"բառ ".repeat(20)));
+        assert!(translation_repeats(&"երկու բառ ".repeat(10)));
+        assert!(!translation_repeats("A word, a word, a word."));
+        assert!(!translation_repeats(&"| --- ".repeat(12)));
+    }
+
+    #[test]
+    fn translation_boundaries_keep_the_source_and_avoid_code_fences() {
+        for text in ["## Title\n\nSome words.", "* one\n* two", "One. Two."] {
+            let (a, sep, b) = split_translation(text).unwrap();
+            assert_eq!(format!("{a}{sep}{b}"), text);
+        }
+        assert!(split_translation("```\nfoo\nbar\n```").is_none());
+    }
+
+    #[test]
+    fn prompt_budget_leaves_room_for_generation() {
+        assert!(prompt_fits(28_672, 32_768, None));
+        assert!(!prompt_fits(28_673, 32_768, None));
+        assert!(prompt_fits(28_673, 32_768, Some(2048)));
+        assert!(!prompt_fits(1, 512, Some(1024)));
+        let prompt = final_report_user_prompt("recording", "extra notes");
+        assert!(prompt.contains("<transcript_chunks>\nrecording\n</transcript_chunks>"));
+        assert!(prompt.contains("<user_context>\nextra notes\n</user_context>"));
+    }
+
+    #[tokio::test]
+    async fn dense_transcript_splits_only_where_needed_and_keeps_all_lines() {
+        let text = "[00:00] Բարեւ։\n[00:04] Բարեւ։\n[00:09] Hello.\n[00:14] Hello.\n";
+        // Simulate a tokenizer charging more for the first two lines.
+        let parts = fit_parts(text, |part| async move {
+            Ok(part.len() <= 32)
+        }, split_transcript).await.unwrap();
+        assert_eq!(parts.concat(), text);
+        assert_eq!(parts.len(), 3);
+        assert!(parts.iter().all(|p| p.ends_with('\n') && p.len() <= 32));
+        assert!(parts[2].contains("[00:09]") && parts[2].contains("[00:14]"));
+    }
+
+    #[tokio::test]
+    async fn token_checks_handle_unspaced_unicode_and_propagate_errors() {
+        let text = "աղբյուր你好🦊".repeat(100);
+        let parts = fit_parts(text.as_str(), |p| async move { Ok(p.len() <= 64) },
+            split_transcript).await.unwrap();
+        assert_eq!(parts.concat(), text);
+        assert!(parts.iter().all(|p| !p.is_empty() && p.len() <= 64));
+        assert!(fit_parts("ա", |_| async { Ok(false) }, split_transcript).await.is_err());
+        let error = fit_parts("first second", |_| async { Err("cancelled".into()) },
+            split_transcript).await.unwrap_err();
+        assert_eq!(error, "cancelled");
+    }
+
+    #[tokio::test]
+    async fn oversized_summary_groups_preserve_order_including_a_single_tail() {
+        let summaries = [1, 2, 3, 4, 5];
+        let parts = fit_parts(summaries.as_slice(), |group| async move { Ok(group.len() <= 2) },
+            |group| (group.len() > 1).then(|| group.split_at(group.len() / 2))).await.unwrap();
+        assert_eq!(parts.concat(), summaries);
+        assert!(parts.iter().all(|p| p.len() <= 2));
+        assert_eq!(parts.len(), 3);
+    }
 
     #[tokio::test]
     async fn translation_does_not_start_without_a_saved_checkpoint_or_after_cancellation() {

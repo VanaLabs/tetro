@@ -1,7 +1,7 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
     "productName": "Tetro",
-    "version": "9.2.0",
+    "version": "9.2.1",
     "identifier": "am.vanalabs.tetro",
     "build": {
         "frontendDist": "../out",
@@ -30,7 +30,7 @@
                 "default-src": "'self'",
                 "style-src": "'self' 'unsafe-inline'",
                 "img-src": "'self' asset: https://asset.localhost data:",
-                "media-src": "'self' asset: http://asset.localhost https://asset.localhost",
+                "media-src": "'self' tetro-audio: asset: http://asset.localhost https://asset.localhost",
                 "connect-src": "'self'"
             },
             "assetProtocol": {
