@@ -8,10 +8,10 @@
 <p align="center"><strong>Tetro is a free, open-source app for Apple&nbsp;silicon Macs and Windows&nbsp;11.</strong><br>Record calls without a meeting bot. Tetro transcribes and summarizes them on your computer.<br>Once you download the models, both steps work offline. No account or subscription required.</p>
 
 <p align="center">
-  <strong>Download Tetro 9.2.1</strong> ·
-  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.1/Tetro_9.2.1_aarch64.dmg">Mac · Apple silicon</a> &nbsp; / &nbsp;
-  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.1/Tetro_9.2.1_x64-setup.exe">Windows 11 x64</a> &nbsp; / &nbsp;
-  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.1/Tetro_9.2.1_arm64-setup.exe">Windows 11 ARM64</a>
+  <strong>Download Tetro 9.2.2</strong> ·
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.2/Tetro_9.2.2_aarch64.dmg">Mac · Apple silicon</a> &nbsp; / &nbsp;
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.2/Tetro_9.2.2_x64-setup.exe">Windows 11 x64</a> &nbsp; / &nbsp;
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.2/Tetro_9.2.2_arm64-setup.exe">Windows 11 ARM64</a>
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@ Tetro has no usage analytics. Model downloads contact the distributor. Update ch
 
 ## Install Tetro
 
-Choose **Apple silicon** for Mac, **x64** for Intel or AMD PCs, or **ARM64** for Windows on ARM. [Get the installers and SHA256SUMS](https://github.com/VanaLabs/tetro/releases/tag/v9.2.1). To update an existing installation, finish recording and open **About → Check for updates**.
+Choose **Apple silicon** for Mac, **x64** for Intel or AMD PCs, or **ARM64** for Windows on ARM. [Get the installers and SHA256SUMS](https://github.com/VanaLabs/tetro/releases/tag/v9.2.2). To update an existing installation, finish recording and open **About → Check for updates**.
 
 <details>
 <summary><strong>Mac · Apple silicon</strong> · Computer audio requires macOS 14.4 or later</summary>
