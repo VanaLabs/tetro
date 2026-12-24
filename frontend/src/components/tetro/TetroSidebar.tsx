@@ -7,7 +7,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { textUpdated, TRASH_UPDATED } from '@/lib/meeting-edits';
-import { AudioLines, MoreHorizontal, BookOpen, CircleHelp, History, ListChecks, X, Info, Moon, Pencil, Search, Settings, Sun, Trash2, Upload } from 'lucide-react';
+import { MoreHorizontal, BookOpen, CircleHelp, History, ListChecks, X, Info, Moon, Pencil, Search, Settings, Sun, Trash2, Import } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useSidebar, type CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -19,7 +19,7 @@ import { Highlighted } from '@/components/tetro/TranscriptFind';
 import { TetroLiveBrand } from '@/components/tetro/TetroBrand';
 
 export default function TetroSidebar() {
-  const { isCollapsed, toggleCollapse, sidebarWidth, setSidebarWidth, meetings, currentMeeting, refetchMeetings, searchTranscripts, searchResults, isSearching, libraryError } = useSidebar();
+  const { isCollapsed, toggleCollapse, sidebarWidth, setSidebarWidth, meetings, currentMeeting, setPlaybackSlot, refetchMeetings, searchTranscripts, searchResults, isSearching, libraryError } = useSidebar();
   const router = useRouter();
   const pathname = usePathname();
   const { openImportDialog } = useImportDialog();
@@ -121,7 +121,7 @@ export default function TetroSidebar() {
     <div className="tetro-navigation">
       <div className="tetro-new-row">
         <button className="tetro-new" data-live={isRecording || undefined} onClick={() => { router.push('/'); }}><span className="tetro-glyph-rec" aria-hidden="true" />{isRecording ? 'Recording' : 'New recording'}</button>
-        <button className="tetro-new tetro-new-import" onClick={() => openImportDialog()} aria-label="Import audio" title="Import an audio or video file"><Upload /></button>
+        <button className="tetro-new tetro-new-import" onClick={() => openImportDialog()} aria-label="Import audio" title="Import an audio or video file"><Import /></button>
       </div>
     </div>
     <div className="tetro-search-wrap">
@@ -144,7 +144,8 @@ export default function TetroSidebar() {
     {libraryError && <p role="alert" className="tetro-library-error">{libraryError} <button className="tetro-link" onClick={() => void refetchMeetings()}>Retry</button></p>}
     <nav ref={library} className="tetro-library" aria-label="Meetings">
       {visibleMeetings.map((meeting, index) => <Fragment key={meeting.id}>{!query.trim() && dayLabel(meeting, visibleMeetings[index - 1]) && <div className="tetro-day-label">{dayLabel(meeting, visibleMeetings[index - 1])}</div>}<div className={`tetro-meeting ${currentMeeting?.id === meeting.id && pathname === '/meeting-details' ? 'selected' : ''}`}>
-        <button className="tetro-meeting-open" onClick={() => { if (query.trim()) rememberSearch(query); router.push(`/meeting-details?id=${encodeURIComponent(meeting.id)}${query.trim() && 'source' in meeting && meeting.source !== 'title' ? `&q=${encodeURIComponent(query.trim())}` : ''}`); }}><AudioLines className="tetro-wave" aria-hidden="true" /><span title={meeting.title}>{meeting.title}</span>{'created_at' in meeting && meeting.created_at ? <small>{meetingMeta(meeting as CurrentMeeting, !!query.trim())}</small> : null}{'source' in meeting && meeting.source && meeting.source !== 'title' && <small className="tetro-search-where">{meeting.source === 'notes' ? 'In summary' : `In transcript${typeof meeting.audio_time === 'number' ? ` at ${Math.floor(meeting.audio_time / 60).toString().padStart(2, '0')}:${Math.floor(meeting.audio_time % 60).toString().padStart(2, '0')}` : ''}`}</small>}{'matchContext' in meeting && meeting.matchContext && <small className="tetro-search-match"><Highlighted text={meeting.matchContext} query={query} /></small>}</button>
+        <button className="tetro-meeting-open" onClick={() => { if (query.trim()) rememberSearch(query); router.push(`/meeting-details?id=${encodeURIComponent(meeting.id)}${query.trim() && 'source' in meeting && meeting.source !== 'title' ? `&q=${encodeURIComponent(query.trim())}` : ''}`); }}><span title={meeting.title}>{meeting.title}</span>{'created_at' in meeting && meeting.created_at ? <small className="tetro-meeting-meta">{meetingMeta(meeting as CurrentMeeting, !!query.trim())}</small> : null}{'source' in meeting && meeting.source && meeting.source !== 'title' && <small className="tetro-search-where">{meeting.source === 'notes' ? 'In summary' : `In transcript${typeof meeting.audio_time === 'number' ? ` at ${Math.floor(meeting.audio_time / 60).toString().padStart(2, '0')}:${Math.floor(meeting.audio_time % 60).toString().padStart(2, '0')}` : ''}`}</small>}{'matchContext' in meeting && meeting.matchContext && <small className="tetro-search-match"><Highlighted text={meeting.matchContext} query={query} /></small>}</button>
+        {currentMeeting?.id === meeting.id && <div ref={setPlaybackSlot} className="tetro-playback-slot" data-meeting-id={meeting.id} />}
         <div className="tetro-meeting-actions"><button title={`Rename ${meeting.title}`} aria-label={`Rename ${meeting.title}`} onClick={() => renameMeeting(meeting)}><Pencil /></button><button title={`Delete ${meeting.title}`} aria-label={`Delete ${meeting.title}`} onClick={() => confirmRemoval(meeting)}><Trash2 /></button></div>
       </div></Fragment>)}
       {!visibleMeetings.length && <p className="tetro-library-empty">{query ? (isSearching ? 'Searching…' : `Nothing matches “${query.trim()}” in titles, summaries or transcripts.`) : 'Your recordings and imports will appear here.'}</p>}

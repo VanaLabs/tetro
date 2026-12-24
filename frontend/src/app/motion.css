@@ -5,7 +5,29 @@
 
 .tetro-divider-origin { display:none; }
 
+.tetro-speaker-progress { position:relative; height:6px; border-radius:3px; }
+.tetro-speaker-progress i { border-radius:inherit; }
+
 @media (prefers-reduced-motion:no-preference) {
+  /* Only the first batch has no measured progress yet. */
+  .tetro-speaker-progress:not([aria-valuenow])::before {
+    content:''; position:absolute; inset:0 auto 0 0; width:33.333%;
+    border-radius:inherit; background:var(--tetro-accent);
+    animation:speaker-start 1.45s ease-in-out infinite;
+  }
+  @keyframes speaker-start {
+    from { transform:translateX(-100%); }
+    to { transform:translateX(300%); }
+  }
+
+  /* Keep the leading edge at the reported count between batches. */
+  .tetro-speaker-progress[aria-valuenow] i {
+    background-image:linear-gradient(115deg,transparent 29%,#ffffff50 32% 64%,transparent 67%);
+    background-size:16px 100%;
+    animation:speaker-stripes .85s linear infinite;
+  }
+  @keyframes speaker-stripes { to { background-position:-16px 0; } }
+
   @keyframes speech-pulse {
     0%,100% { transform:scaleY(.52); opacity:.65; }
     44% { transform:scaleY(1.1); opacity:1; }
@@ -103,6 +125,7 @@
 }
 
 @media (prefers-reduced-motion:reduce) {
+  .tetro-speaker-progress i { transition:none; }
   .tetro-app *, .tetro-app *::before, .tetro-app *::after,
   [data-radix-popper-content-wrapper] *, [role=dialog], [role=alertdialog], .tetro-modal-overlay {
     animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:0s!important;

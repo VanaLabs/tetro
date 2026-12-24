@@ -4,7 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { TEXT_UPDATED } from '@/lib/meeting-edits';
 import { setPlaybackAvailable } from '@/lib/playback-availability';
-import { Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { AudioLines, Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
 
 type Playback = { available: boolean; time: number; playing: boolean; seek: (seconds: number, play?: boolean) => void };
 const PlaybackContext = createContext<Playback>({ available: false, time: 0, playing: false, seek: () => {} });
@@ -19,6 +21,8 @@ export const playbackTime = (s: number) => {
 
 /** Loads the meeting's recording and shares playback state with the transcript. */
 export function PlaybackProvider({ meetingId, children }: { meetingId?: string; children: ReactNode }) {
+  const { playbackSlot } = useSidebar();
+  const [started, setStarted] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [time, setTime] = useState(0);
@@ -36,7 +40,7 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
   }, [meetingId]);
 
   useEffect(() => {
-    setSrc(null); setFailed(false); setChecked(false); setTime(0); setDuration(0); setPlaying(false); setAudioError('');
+    setStarted(false); setSrc(null); setFailed(false); setChecked(false); setTime(0); setDuration(0); setPlaying(false); setAudioError('');
     if (!meetingId) return;
     let cancelled = false;
     invoke<string | null>('api_meeting_audio_path', { meetingId })
@@ -68,12 +72,21 @@ export function PlaybackProvider({ meetingId, children }: { meetingId?: string; 
 
   return <PlaybackContext.Provider value={value}>
     {children}
+    {started && available && playbackSlot && playbackSlot.dataset.meetingId === meetingId && createPortal(
+      <button className="tetro-now-playing" onClick={toggle}
+        aria-label={playing ? 'Pause recording' : 'Resume recording'} title={playing ? 'Pause recording' : 'Resume recording'}>
+        {playing ? <><AudioLines className="tetro-wave" /><Pause /></> : <Play />}
+        {playbackTime(time)} / {playbackTime(Math.round(duration))}
+      </button>,
+      playbackSlot
+    )}
     {audioError && <div className="tetro-player-error" role="alert"><span>{audioError}</span><button className="tetro-link" onClick={() => setRetry(n => n + 1)}>Try again</button><button className="tetro-link" onClick={() => { void invoke('open_meeting_folder', { meetingId }).catch(() => setAudioError('Tetro couldn’t open the recording folder. Your transcript and summary are still available.')); }}>Open recording folder</button></div>}
     {src && !failed && <div className="tetro-player" role="group" aria-label="Recording playback">
       <audio ref={audio} src={src} preload="metadata"
         onTimeUpdate={e => setTime(e.currentTarget.currentTime)}
         onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = speed; }}
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+        onPlay={() => { setPlaying(true); setStarted(true); }} onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setStarted(false); }}
         onError={() => { setFailed(true); setAudioError('Tetro couldn’t play this recording. Try again or open it in another player.'); }} />
       <button className="tetro-player-btn" onClick={() => seek(time - 10, playing)} aria-label="Back 10 seconds" title="Back 10 seconds"><RotateCcw /><span aria-hidden="true">10</span></button>
       <button className="tetro-player-btn is-main" onClick={toggle} aria-label={playing ? 'Pause' : 'Play recording'} title={playing ? 'Pause' : 'Play recording'}>{playing ? <Pause /> : <Play />}</button>

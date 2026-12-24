@@ -104,11 +104,22 @@ html .tetro-app .tetro-day-label {
   background:none; color:var(--tetro-muted); -webkit-backdrop-filter:none; backdrop-filter:none;
 }
 .tetro-meeting::before { content:none; }
-.tetro-meeting-open { padding:6px 6px 6px 36px; }
+.tetro-meeting-open { padding:6px 6px 6px 9px; }
 .tetro-meeting-open>span { font-size:14px; letter-spacing:-.012em; }
 .tetro-meeting small { font:12px var(--font-tetro); font-variant-numeric:tabular-nums; color:var(--tetro-muted); }
-.tetro-wave { position:absolute; top:14px; left:8px; width:19px; height:19px; color:var(--tetro-faint); }
-.tetro-meeting.selected .tetro-wave { color:var(--tetro-accent); }
+/* Use the metadata line for the open recording. Keep the title and search hits in place. */
+.tetro-meeting:has(.tetro-now-playing) .tetro-meeting-meta { visibility:hidden; }
+.tetro-playback-slot { position:absolute; top:23px; left:5px; }
+.tetro-meeting:has(.tetro-now-playing) .tetro-meeting-actions { top:1px; translate:none; }
+.tetro-now-playing {
+  display:flex; gap:5px; align-items:center; height:24px; padding:0 4px; border-radius:6px;
+  color:var(--tetro-accent-ink); font:12px var(--font-tetro); font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.tetro-now-playing svg { width:16px; height:16px; }
+.tetro-now-playing svg:not(.tetro-wave) { fill:currentColor; stroke-width:1; }
+.tetro-now-playing:is(:hover,:focus-visible) { background:var(--hover-surface); }
+.tetro-now-playing:is(:hover,:focus-visible) .tetro-wave,
+.tetro-now-playing:not(:hover,:focus-visible) .lucide-pause { display:none; }
 .tetro-meeting.selected { background:var(--frost); box-shadow:inset 0 0 0 1px var(--rim),0 2px 5px #00000006; border-radius:11px; }
 .tetro-meeting.selected .tetro-meeting-open>span { font-weight:600; }
 html .tetro-app .tetro-sidebar-bottom {
@@ -125,6 +136,8 @@ html .tetro-app .tetro-sidebar-bottom {
   .tetro-navigation { padding-bottom:5px; gap:2px; }
   .tetro-links { padding-top:5px; }
   .tetro-meeting-open { padding-block:4px; }
+  .tetro-playback-slot { top:21px; }
+  .tetro-meeting:has(.tetro-now-playing) .tetro-meeting-actions { top:0; padding-block:0; }
 }
 
 /* A single split surface. No padding reserved for a player when audio is absent. */
@@ -533,9 +546,9 @@ html .tetro-app .tetro-sidebar-bottom {
   .tetro-player-btn.is-main svg,.tetro-player-speed span { animation:alpine-key .26s var(--spring); }
   .tetro-player-btn.is-main:has(.lucide-pause) { animation:alpine-pulse .56s ease-out; }
   .tetro-line { transition:box-shadow .18s,background-color .18s; }
-  .tetro-meeting:is(.selected,:hover) .tetro-wave path { transform-box:fill-box; transform-origin:center; animation:alpine-signal .55s var(--spring); }
-  .tetro-wave path:nth-child(even) { animation-delay:80ms!important; }
-  .tetro-wave path:nth-child(3n) { animation-delay:140ms!important; }
+  .tetro-wave path { transform-box:fill-box; transform-origin:center; animation:alpine-signal .82s ease-in-out infinite; }
+  .tetro-wave path:nth-child(even) { animation-delay:-.27s; }
+  .tetro-wave path:nth-child(3n) { animation-delay:-.52s; }
   .tetro-links svg,.tetro-dock-icon svg,.tetro-pane-heading svg,.tetro-player-btn:not(.is-main) svg { transition:transform .27s var(--spring); }
   .tetro-links button:hover svg,.tetro-pane-heading button:hover svg { transform:translateY(-1px) scale(1.08); }
   .tetro-dock-icon:hover svg { transform:rotate(12deg); }

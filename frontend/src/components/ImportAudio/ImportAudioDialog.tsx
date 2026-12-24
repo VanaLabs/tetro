@@ -3,7 +3,8 @@ import { TranscriptionSignal } from '@/components/tetro/TranscriptionSignal';
 import { LanguageChooser } from '@/components/tetro/LanguageChooser';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  Upload,
+  Import,
+  FolderOpen,
   Globe,
   Loader2,
   AlertCircle,
@@ -247,7 +248,7 @@ export function ImportAudioDialog({
               </>
             ) : (
               <>
-                <Upload className="h-5 w-5 text-blue-600" />
+                <Import className="h-5 w-5 text-blue-600" />
                 Import audio
               </>
             )}
@@ -313,7 +314,7 @@ export function ImportAudioDialog({
                       </>
                     ) : (
                       <>
-                        <Upload className="h-4 w-4 mr-2" />
+                        <FolderOpen className="h-4 w-4 mr-2" />
                         Choose file
                       </>
                     )}
@@ -428,7 +429,7 @@ export function ImportAudioDialog({
                 className="bg-blue-600 hover:bg-blue-700"
                 disabled={!fileInfo}
               >
-                <Upload className="h-4 w-4 mr-2" />
+                <Import className="h-4 w-4 mr-2" />
                 Import
               </Button>
             </>

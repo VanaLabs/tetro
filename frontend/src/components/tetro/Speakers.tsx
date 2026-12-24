@@ -20,7 +20,8 @@ export function SpeakersButton({ meetingId, hasLabels, onDone }: { meetingId: st
   }, [meetingId]);
 
   const run = async () => {
-    setProgress({ done: 0, total: 1 });
+    // The first completed batch tells us how many lines there are.
+    setProgress({ done: 0, total: 0 });
     try {
       await invoke<number>('api_identify_speakers', { meetingId, hint });
       setOpen(false);
@@ -41,10 +42,17 @@ export function SpeakersButton({ meetingId, hasLabels, onDone }: { meetingId: st
       <textarea id="tetro-speaker-hint" rows={3} value={hint} onChange={e => setHint(e.target.value)} disabled={!!progress}
         placeholder="Optional. e.g. Aram runs the meeting, Ana is the client, Sam joins at the end." />
       <p>Your summary model reads the transcript and labels each line. It can get people wrong; add a hint and run it again, or rename a speaker by clicking their name.</p>
-      {progress && <div className="tetro-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><i style={{ width: `${Math.max(4, (progress.done / progress.total) * 100)}%` }} /></div>}
+      {progress && (
+        <div className="tetro-progress tetro-speaker-progress" role="progressbar" aria-label="Speaker labelling"
+          aria-valuemin={0} aria-valuemax={progress.total || undefined} aria-valuenow={progress.total ? progress.done : undefined}>
+          <i style={{ width: progress.total ? `${(progress.done / progress.total) * 100}%` : '0%' }} />
+        </div>
+      )}
       <div className="tetro-dialog-actions">
         {hasLabels && <button onClick={() => void clear()} disabled={!!progress}>Remove labels</button>}
-        <button className="tetro-primary" onClick={() => void run()} disabled={!!progress}>{progress ? `Labelling… ${progress.done}/${progress.total}` : hasLabels ? 'Label again' : 'Label speakers'}</button>
+        <button className="tetro-primary" onClick={() => void run()} disabled={!!progress}>
+          {progress ? <>Labelling…{progress.total > 0 && ` ${progress.done}/${progress.total}`}</> : hasLabels ? 'Label again' : 'Label speakers'}
+        </button>
       </div>
     </PopoverContent>
   </Popover>;

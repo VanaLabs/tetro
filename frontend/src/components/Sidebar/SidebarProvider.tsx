@@ -31,6 +31,8 @@ interface SummaryPoll {
 }
 
 interface SidebarContextType {
+  playbackSlot: HTMLDivElement | null;
+  setPlaybackSlot: (slot: HTMLDivElement | null) => void;
   currentMeeting: CurrentMeeting | null;
   setCurrentMeeting: (meeting: CurrentMeeting | null) => void;
   sidebarItems: SidebarItem[];
@@ -96,6 +98,7 @@ export const useSidebar = () => {
 
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [currentMeeting, setCurrentMeeting] = useState<CurrentMeeting | null>({ id: 'intro-call', title: 'New recording' });
+  const [playbackSlot, setPlaybackSlot] = useState<HTMLDivElement | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidthState] = useState(readStoredSidebarWidth);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -327,6 +330,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     <SidebarContext.Provider value={{
       currentMeeting,
       setCurrentMeeting,
+      playbackSlot,
+      setPlaybackSlot,
       sidebarItems,
       isCollapsed,
       sidebarWidth,
