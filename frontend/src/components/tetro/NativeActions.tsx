@@ -19,6 +19,8 @@ export function NativeActions() {
     let disposed = false;
     const off = listen<string>('tetro-menu', ({ payload: action }) => {
       if (disposed) return;
+      if (action === 'action-items') return router.push('/action-items');
+      if (action.startsWith('meeting:')) return router.push('/meeting-details?id=' + encodeURIComponent(action.slice(8)));
       if (action === 'about') return setAbout(true);
       if (action === 'import') return openImportDialog();
       if (action === 'help') return router.push('/help');

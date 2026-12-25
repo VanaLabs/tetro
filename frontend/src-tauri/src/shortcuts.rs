@@ -23,7 +23,7 @@ static CURRENT: RwLock<Option<(Shortcut, Shortcut)>> = RwLock::new(None);
 const STORE: &str = "preferences.json";
 const KEY: &str = "global_shortcuts";
 
-fn load<R: Runtime>(app: &AppHandle<R>) -> Shortcuts {
+pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Shortcuts {
     app.store(STORE).ok()
         .and_then(|s| s.get(KEY))
         .and_then(|v| serde_json::from_value(v).ok())

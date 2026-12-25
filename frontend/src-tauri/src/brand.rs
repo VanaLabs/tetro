@@ -238,6 +238,17 @@ fn show_frame<R: Runtime>(app: &AppHandle<R>, mode: Mode, step: usize, level: f3
             let dark = menu_bar_is_dark(&tray);
             #[cfg(target_os = "macos")]
             MENU_BAR_DARK.store(dark, Ordering::SeqCst);
+            #[cfg(target_os = "macos")]
+            if matches!(mode, Mode::Recording | Mode::Paused) {
+                unsafe extern "C" {
+                    fn tetro_panel_icon(paused: bool, dark: bool, pulse: f64, level: f64);
+                }
+                let opacity = recording_artwork::opacity(pulse, 1.6);
+                // This is already on the main thread. Only the menu bar changes.
+                unsafe { tetro_panel_icon(mode == Mode::Paused, dark, opacity as f64, level as f64); }
+                if dock { set_dock_icon(tray_frame(mode, step, level, call, false).1, pulse); }
+                return;
+            }
             let (rgba, _) = tray_frame(mode, step, level, call, dark);
             let icon = if mode == Mode::Recording {
                 let (_, index) = frame(mode, step, level);

@@ -1,6 +1,6 @@
 [package]
 name = "tetro"
-version = "9.2.2"
+version = "9.2.3"
 description = "Tetro desktop meeting recorder, transcription and notes"
 authors = ["Sujith S", "Vana Labs"]
 license = "MIT"
@@ -52,6 +52,9 @@ hipblas = ["whisper-rs/hipblas"]   # Linux: AMD ROCm HIP
 # CPU optimizations (fallback for systems without GPU)
 openblas = ["whisper-rs/openblas"] # Optimized BLAS (Auto-enabled on Windows/Linux)
 openmp = ["whisper-rs/openmp"]     # OpenMP parallel processing
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"
 
 [build-dependencies]
 tempfile = "3.3.0"

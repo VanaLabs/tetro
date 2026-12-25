@@ -1,9 +1,13 @@
 use tauri::{
     Emitter,
-    menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager, Runtime,
 };
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(not(target_os = "macos"))]
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 
 #[derive(Debug, Clone)]
 pub enum RecordingState {
@@ -16,16 +20,15 @@ pub enum RecordingState {
     Stopping,
 }
 
-pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    // Start with default menu, will update with actual state after initialization
-    // Pass can_record=true initially, will be updated by update_tray_menu immediately
-    let menu = build_menu(app, RecordingState::Stopped, true)?;
-
-    TrayIconBuilder::with_id("main-tray")
-        .menu(&menu)
+pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    let builder = TrayIconBuilder::with_id("main-tray")
         .tooltip(crate::app_profile::NAME)
         .icon(tauri::image::Image::new(include_bytes!("../icons/letter/idle.rgba"), 36, 36))
-        .icon_as_template(true)
+        .icon_as_template(true);
+    #[cfg(target_os = "macos")]
+    macos::install(app, builder)?;
+    #[cfg(not(target_os = "macos"))]
+    builder.menu(&build_menu(app, RecordingState::Stopped, true)?)
         .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()))
         .build(app)?;
 
@@ -49,6 +52,7 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, item_id: &str) {
         "help" => crate::app_menu::navigate(app, "help"),
         "about" => crate::app_menu::navigate(app, "about"),
         "check_updates" => check_updates_handler(app),
+        "quit" if crate::quit_guard::needs_save() => crate::quit_guard::request(app),
         "quit" => app.exit(0),
         _ => {}
     }
@@ -229,6 +233,9 @@ pub fn set_tray_state<R: Runtime>(app: &AppHandle<R>, state: RecordingState) {
     log::info!("Tray: Setting intermediate state: {:?}", state);
     crate::brand::recording_state(app, &state);
     // During recording state transitions, we assume recording is allowed (we're already recording)
+    #[cfg(target_os = "macos")]
+    macos::transition(&state);
+    #[cfg(not(target_os = "macos"))]
     if let Ok(menu) = build_menu(app, state, true) {
         if let Some(tray) = app.tray_by_id("main-tray") {
             let result = tray.set_menu(Some(menu));
@@ -309,6 +316,9 @@ pub async fn update_tray_menu_async<R: Runtime>(app: &AppHandle<R>) {
     log::info!("Tray: can_record: {}", can_record);
 
     crate::brand::recording_state(app, &recording_state);
+    #[cfg(target_os = "macos")]
+    macos::update(&recording_state, can_record);
+    #[cfg(not(target_os = "macos"))]
     if let Ok(menu) = build_menu(app, recording_state, can_record) {
         if let Some(tray) = app.tray_by_id("main-tray") {
             let result = tray.set_menu(Some(menu));
@@ -321,6 +331,7 @@ pub async fn update_tray_menu_async<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn build_menu<R: Runtime>(
     app: &AppHandle<R>,
     state: RecordingState,

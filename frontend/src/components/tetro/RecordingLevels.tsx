@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Mic, MicOff, Monitor, MonitorOff } from 'lucide-react';
 import type { RecordingInput } from '@/hooks/useRecordingInputs';
 import { useRecordingLevels, type AudioLevels } from '@/hooks/useRecordingLevels';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { addPendingMark, clearPendingMarks } from '@/lib/marks';
@@ -88,5 +88,7 @@ function markMoment(isRecording: boolean, seconds: number) {
   if (!isRecording) { toast('Start a recording to mark moments', { id: 'tetro-mark', duration: 2000 }); return; }
   const at = Math.floor(seconds);
   const label = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
-  if (addPendingMark(at)) toast.success(`Marked ${label}`, { id: 'tetro-mark', duration: 1800, description: 'The summary will cover this moment.' });
+  if (!addPendingMark(at)) return;
+  void emit('tetro-moment-added', at).catch(() => {});
+  toast.success(`Marked ${label}`, { id: 'tetro-mark', duration: 1800, description: 'The summary will cover this moment.' });
 }

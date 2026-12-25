@@ -50,7 +50,7 @@ fn blend(pixel: &mut [u8], color: [u8; 3], coverage: f32) {
     pixel[3] = (alpha * 255.0).round() as u8;
 }
 
-fn opacity(phase: Option<usize>, period: f32) -> f32 {
+pub(super) fn opacity(phase: Option<usize>, period: f32) -> f32 {
     let Some(phase) = phase else { return 1.0; };
     let seconds = (phase % super::PULSE_FRAMES) as f32 * 0.125;
     let pulse = (1.0 - (std::f32::consts::TAU * (seconds % period) / period).cos()) / 2.0;
