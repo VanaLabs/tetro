@@ -26,7 +26,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
-import { ARMENIAN_WHISPER_MODELS, batchLanguage, COHERE_MODEL, cohereLanguage, isArmenianWhisperModel, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
+import { isArmenianParakeetModel, ARMENIAN_WHISPER_MODELS, batchLanguage, COHERE_MODEL, cohereLanguage, isArmenianWhisperModel, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import { canonicalModelName } from '@/lib/parakeet';
 
@@ -103,7 +103,7 @@ export function RetranscribeDialog({
   const modelId = canonicalModelName(selectedModelDetails?.name ?? '');
   const isCohere = modelId === COHERE_MODEL;
   const languages = isCohere ? languagesForTranscriptionProvider(LANGUAGES, 'parakeet', COHERE_MODEL) : LANGUAGES;
-  const fixedLanguage = isParakeetModel && modelId === 'stt-fastconformer-armenian' ? 'hy'
+  const fixedLanguage = isParakeetModel && isArmenianParakeetModel(modelId) ? 'hy'
     : isParakeetModel && modelId === 'stt-parakeet-english' ? 'en' : null;
 
   useEffect(() => {
@@ -115,7 +115,7 @@ export function RetranscribeDialog({
   // Picking a language Parakeet can't be told about moves to a Whisper model; Armenian goes to the best Armenian one installed.
   const chooseLanguage = (code: string) => {
     setSelectedLang(code);
-    if (isCohere) return;
+    if (isCohere || (code === 'hy' && fixedLanguage === 'hy')) return;
     if (code === 'auto') {
       if (fixedLanguage) {
         const multilingual = availableModels.find(m => m.provider === 'parakeet' && canonicalModelName(m.name) === 'stt-parakeet-multilingual');

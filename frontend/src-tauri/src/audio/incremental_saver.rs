@@ -325,21 +325,26 @@ pub async fn cleanup_checkpoints(
     state: tauri::State<'_, crate::state::AppState>,
     meeting_folder: String,
 ) -> Result<(), String> {
-    let committed: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM meetings WHERE folder_path=? AND deleted_at IS NULL)",
-    )
-    .bind(&meeting_folder)
-    .fetch_one(state.db_manager.pool())
-    .await
-    .map_err(|e| e.to_string())?;
-    if !committed {
-        return Err("Recording has not been saved yet".into());
-    }
+    ensure_committed(state.db_manager.pool(), &meeting_folder).await?;
     let folder = crate::recording_paths::folder(Path::new(&meeting_folder))?;
     tokio::task::spawn_blocking(move || cleanup(&folder))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
+}
+
+async fn ensure_committed(pool: &sqlx::SqlitePool, meeting_folder: &str) -> Result<(), String> {
+    let committed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM meetings WHERE folder_path=? AND deleted_at IS NULL)",
+    )
+    .bind(meeting_folder)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    if !committed {
+        return Err("Recording has not been saved yet".into());
+    }
+    Ok(())
 }
 
 // Cache only the most recent successful merge, never across restarts.
@@ -471,6 +476,47 @@ mod tests {
             recovered.audio_file_path.unwrap(),
             dir.path().join("audio.mp4").to_string_lossy()
         );
+    }
+
+    #[tokio::test]
+    async fn failed_library_save_keeps_audio_until_complete_recovery() {
+        use crate::database::repositories::transcript::TranscriptsRepository;
+        let root = tempdir().unwrap();
+        let folder = root.path().join("meeting");
+        let parts = folder.join(".checkpoints");
+        std::fs::create_dir_all(&parts).unwrap();
+        let mut saver = IncrementalAudioSaver::new(folder.clone(), 48000).unwrap();
+        saver.checkpoint_buffer = vec![0.2; 96000];
+        let audio = saver.finalize().await.unwrap();
+        let journal = folder.join("transcripts.jsonl");
+        std::fs::write(&journal, b"synthetic journal").unwrap();
+        let path = folder.to_str().unwrap();
+        let url = format!("sqlite://{}/library.db?mode=rwc", root.path().display());
+        let db = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::migrate!("./migrations").run(&db).await.unwrap();
+        sqlx::query("CREATE TRIGGER reject_save BEFORE INSERT ON meetings
+            BEGIN SELECT RAISE(ABORT,'database full'); END").execute(&db).await.unwrap();
+        let lines = [crate::api::TranscriptSegment {
+            id: "line".into(), text: "decision".into(), timestamp: "10:01".into(),
+            audio_start_time: Some(0.), audio_end_time: Some(2.), duration: Some(2.),
+        }];
+        let key = Some(uuid::Uuid::new_v4());
+        assert!(TranscriptsRepository::save_transcript(&db, "Test", &lines, Some(path.into()), &[1], key).await.is_err());
+        assert!(ensure_committed(&db, path).await.is_err());
+        db.close().await;
+        assert!(journal.exists() && parts.join(part_name(0)).exists());
+        // Force the restart path to rebuild audio from the retained checkpoint.
+        std::fs::write(&audio, b"incomplete").unwrap();
+        let recovered = recover_audio_in_folder(folder.clone()).await.unwrap();
+        assert!((recovered.estimated_duration_seconds - 2.).abs() < 0.1);
+        let db = sqlx::SqlitePool::connect(&url).await.unwrap();
+        sqlx::query("DROP TRIGGER reject_save").execute(&db).await.unwrap();
+        let id = TranscriptsRepository::save_transcript(&db, "Test", &lines, Some(path.into()), &[1], key).await.unwrap();
+        assert!(crate::meeting_marks::highlights_for(&db, &id).await.unwrap().contains("[00:01] decision"));
+        ensure_committed(&db, path).await.unwrap();
+        cleanup(&folder).unwrap();
+        assert!(!parts.exists() && !journal.exists());
+        assert!((verify_audio(&audio).unwrap() - 2.).abs() < 0.1);
     }
 
     #[tokio::test]

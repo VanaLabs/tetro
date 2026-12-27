@@ -1,6 +1,6 @@
 [package]
 name = "tetro"
-version = "9.2.3"
+version = "9.2.4"
 description = "Tetro desktop meeting recorder, transcription and notes"
 authors = ["Sujith S", "Vana Labs"]
 license = "MIT"

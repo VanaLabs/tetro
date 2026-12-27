@@ -846,7 +846,7 @@ pub fn run() {
             shortcuts::api_get_shortcuts,
             shortcuts::api_set_shortcuts,
             meeting_marks::api_get_meeting_marks,
-            meeting_marks::api_add_meeting_marks,
+            meeting_marks::api_finish_meeting_marks,
             meeting_marks::api_delete_meeting_mark,
             action_items::api_list_action_items,
             action_items::api_set_action_item_done,

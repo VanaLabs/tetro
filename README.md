@@ -21,7 +21,7 @@
 
 <p align="center"><sub>Click a video to download the MP4 with English narration and captions. <a href="docs/media/films.md">Read both transcripts</a></sub></p>
 
-<p align="center"><a href="#install-tetro">Installation help</a> · <a href="#what-stays-on-your-computer">How local AI works</a> · <a href="https://github.com/VanaLabs/tetro/releases/latest">Release notes and checksums</a></p>
+<p align="center"><a href="#install-tetro">Installation help</a> · <a href="#what-stays-on-your-computer">How local AI works</a> · <a href="https://huggingface.co/Vana-Labs">Models on Hugging Face</a> · <a href="https://github.com/VanaLabs/tetro/releases/latest">Release notes and checksums</a></p>
 
 ## What stays on your computer
 
@@ -70,6 +70,8 @@ Open **Settings → Models** to pick a transcription model and a summary model. 
 | Local transcription | **Parakeet** (English only or 25 languages), **Cohere Transcribe 2 Nano** (14 languages) and **FastConformer** (Armenian). **Whisper Tiny** comes with Tetro. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
 | Local summaries | **Qwen 3.5** (2B or 4B) and **Gemma 3** (1B or 4B). Start with Qwen 3.5 2B. |
 | Optional connections | **Ollama** can run on your computer. You can also connect an OpenAI-compatible server, **OpenAI’s GPT models**, **Anthropic’s Claude**, **OpenRouter** or **Groq**. Remote services may charge for use. |
+
+Browse Tetro’s models and experiments on [Vana Labs’ Hugging Face profile](https://huggingface.co/Vana-Labs). Our [Armenian speech recognition tests](https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/blob/main/TESTS.md) compare Lapillus v3 and NVIDIA FastConformer for accuracy on 932 recordings and speed on shorter samples.
 
 Tetro checks model files in its catalog against known SHA-256 checksums. It stores saved API keys in your operating system’s credential store and requires HTTPS when sending transcripts or API keys to remote providers.
 

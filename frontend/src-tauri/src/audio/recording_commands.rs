@@ -352,6 +352,10 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
         return Err("Recording already in progress".to_string());
     }
 
+    if crate::quit_guard::needs_save() {
+        return Err("The previous recording still needs to be saved. Retry saving it first.".into());
+    }
+
     if let Err(error) = crate::ensure_onnx_runtime_available() {
         return Err(map_recording_start_error(
             &app,
@@ -511,6 +515,10 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     info!("🔍 IS_RECORDING state check: {}", current_recording_state);
     if current_recording_state {
         return Err("Recording already in progress".to_string());
+    }
+
+    if crate::quit_guard::needs_save() {
+        return Err("The previous recording still needs to be saved. Retry saving it first.".into());
     }
 
     if let Err(error) = crate::ensure_onnx_runtime_available() {

@@ -1,5 +1,6 @@
 'use client';
 
+import { isArmenianParakeetModel } from '@/lib/transcription-language-routing';
 import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -82,7 +83,7 @@ export function ModelsSettings({ section, onSectionChange, browseSummaryOnOpen =
   const recommendedWhisper = speechProvider === 'localWhisper' ? 'small' : '';
   const matchesParakeet = (model: string) => speechCoverage === 'all'
     || (speechCoverage === 'multilingual' && (model === 'stt-parakeet-multilingual' || model === 'stt-cohere-nano-multilingual'))
-    || (speechCoverage === 'armenian' && model === 'stt-fastconformer-armenian')
+    || (speechCoverage === 'armenian' && isArmenianParakeetModel(model))
     || (speechCoverage === 'english' && model === 'stt-parakeet-english');
   const matchesWhisper = (model: string) => speechCoverage === 'all'
     || (speechCoverage === 'armenian' && model === 'large-v3-turbo-hy')

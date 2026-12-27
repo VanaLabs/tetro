@@ -1,6 +1,9 @@
 import { transcriptPosition } from '@/lib/transcript-position';
 import { useConfig } from '@/contexts/ConfigContext';
-import { savePendingMarks } from '@/lib/marks';
+import { saveFinishedRecording } from '@/lib/recording-recovery';
+import { indexedDBService } from '@/services/indexedDBService';
+import { restoreRecording } from './useTranscriptRecovery';
+import { recordingMarks } from '@/lib/marks';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -16,6 +19,12 @@ import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
+
+declare global {
+  interface Window {
+    handleRecordingStop?: (callApi?: boolean) => void;
+  }
+}
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
 
@@ -60,7 +69,7 @@ export function useRecordingStop(
     flushBuffer,
     clearTranscripts,
     meetingTitle,
-    markMeetingAsSaved,
+    endRecording,
   } = useTranscripts();
 
   const {
@@ -130,6 +139,7 @@ export function useRecordingStop(
 
   // Main recording stop handler
   const handleRecordingStop = useCallback(async (isCallApi: boolean) => {
+    const highlights = recordingMarks();
     if (recordingStoppedDataRef.current) {
       await recordingStoppedDataRef.current;
     }
@@ -211,6 +221,8 @@ export function useRecordingStop(
       // Clean up listener
       console.log('🧹 CLEANUP: Cleaning up transcription-complete listener');
       unlistenComplete();
+      if (!isCallApi && sessionStorage.getItem('indexeddb_current_meeting_id') &&
+          !await invoke<boolean>('is_recording')) isCallApi = true;
       if (isCallApi && !transcriptionComplete) {
         throw new Error('Transcription has not finished yet. Your audio is kept. Keep Tetro open and try saving again.');
       }
@@ -218,7 +230,7 @@ export function useRecordingStop(
       // The native stop event comes after the transcription worker and
       // journal have drained. Only wait when the WebView is actually behind.
       const expected = expectedLines.current;
-      expectedLines.current = null;
+
       setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Finishing transcript…');
       flushBuffer();
       const deadline = performance.now() + 4500;
@@ -238,7 +250,10 @@ export function useRecordingStop(
         let freshTranscripts = [...transcriptsRef.current];
 
         // Get folder_path and meeting_name from recording-stopped event
-        const folderPath = sessionStorage.getItem('last_recording_folder_path');
+        const recordingId = sessionStorage.getItem('indexeddb_current_meeting_id') || crypto.randomUUID();
+        sessionStorage.setItem('indexeddb_current_meeting_id', recordingId);
+        const backup = await indexedDBService.getMeetingMetadata(recordingId).catch(() => null);
+        const folderPath = sessionStorage.getItem('last_recording_folder_path') || backup?.folderPath;
         const savedMeetingName = sessionStorage.getItem('last_recording_meeting_name');
 
         console.log('💾 Saving COMPLETE transcripts to database...', {
@@ -256,18 +271,43 @@ export function useRecordingStop(
             if (lines.length < expected) throw new Error('The transcript is incomplete. Recovery files have been kept.');
             freshTranscripts = lines.map(line => ({ ...line, timestamp: line.display_time }));
           }
-          const responseData = await storageService.saveMeeting(
-            savedMeetingName || meetingTitle || 'New Meeting',  // PREFER savedMeetingName (backend source)
-            freshTranscripts,
-            folderPath
-          );
+          const title = savedMeetingName || backup?.title || meetingTitle || 'New Meeting';
+          const responseData = await saveFinishedRecording({
+            meetingId: recordingId, title, folderPath,
+            finalTranscript: backup?.finalTranscript ?? freshTranscripts,
+            marks: [...new Set([...(backup?.marks ?? []), ...highlights.times])].sort((a,b) => a-b),
+          });
 
-          const meetingId = responseData.meeting_id;
-          if (!meetingId) {
-            console.error('No meeting_id in response:', responseData);
-            throw new Error('No meeting ID received from save operation');
+          if (!responseData) {
+            // The complete backup committed. Leave the original recording files
+            // alone and let the user quit or record again without losing it.
+            await invoke('api_recording_saved');
+            expectedLines.current = null;
+            highlights.saved();
+            endRecording();
+            clearTranscripts();
+            finishRecordingSummary(null);
+            setIsMeetingActive(false);
+            setIsRecordingDisabled(false);
+            setStatus(RecordingStatus.IDLE);
+            toast.dismiss('retry-recording-save');
+            const id = `recover-${recordingId}`;
+            const offerRetry = (failure?: unknown) => toast.warning('Meeting kept for recovery', {
+              id, duration: Infinity,
+              description: failure instanceof Error ? failure.message
+                : `“${title}” couldn’t be added to your library. Tetro will retry next time it opens.`,
+              action: { label: 'Retry', onClick: () => {
+                void restoreRecording(recordingId).then(async () => {
+                  toast.success('Meeting saved', { id });
+                  await refetchMeetings().catch(() => {});
+                }, offerRetry);
+              } },
+            });
+            offerRetry();
+            return;
           }
 
+          const meetingId = responseData.meeting_id;
           let shouldDetectSummaryLanguage = false;
           try {
             shouldDetectSummaryLanguage = !(await applyPinnedSummaryLanguageToMeeting(meetingId));
@@ -296,23 +336,19 @@ export function useRecordingStop(
           console.log('   Transcripts:', freshTranscripts.length);
           console.log('   folder_path:', folderPath);
 
-
-          // Keep moments marked during the recording with the saved meeting.
-          await savePendingMarks(meetingId);
           // Leave recovery discoverable if the audio merge or verification failed.
           try {
             if (folderPath) await invoke('cleanup_checkpoints', { meetingFolder: folderPath });
-            await markMeetingAsSaved();
+            await indexedDBService.markMeetingSaved(recordingId);
           } catch {
             toast.warning('Your transcript is saved. Recovery files were kept for another attempt.');
           }
           await invoke('api_recording_saved');
-          sessionStorage.removeItem('last_recording_folder_path');
-          sessionStorage.removeItem('last_recording_meeting_name');
-          sessionStorage.removeItem('indexeddb_current_meeting_id');
-
-          // Refetch meetings and set current meeting
-          await refetchMeetings();
+          expectedLines.current = null;
+          highlights.saved();
+          endRecording();
+          toast.dismiss('retry-recording-save');
+          await refetchMeetings().catch(() => toast.warning('Meeting saved. Reopen the library to refresh it.'));
 
           try {
             const meetingData = await storageService.getMeeting(meetingId);
@@ -339,9 +375,6 @@ export function useRecordingStop(
         } catch (saveError) {
           console.error('Failed to save meeting to database:', saveError);
           setStatus(RecordingStatus.ERROR, saveError instanceof Error ? saveError.message : 'Unknown error');
-          toast.error('Failed to save meeting', {
-            description: saveError instanceof Error ? saveError.message : 'Unknown error'
-          });
           throw saveError;
         }
       } else {
@@ -355,6 +388,11 @@ export function useRecordingStop(
       setIsRecordingDisabled(false);
     } catch (error) {
       console.error('Error in handleRecordingStop:', error);
+      toast.error('Meeting still needs saving', {
+        id: 'retry-recording-save', duration: Infinity, dismissible: false,
+        description: 'Keep Tetro open. Check storage space and retry.',
+        action: { label: 'Retry', onClick: () => void handleRecordingStopRef.current(true) },
+      });
       setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Unknown error');
       // isRecording already set to false at function start
       setIsRecordingDisabled(false);
@@ -371,7 +409,7 @@ export function useRecordingStop(
     flushBuffer,
     clearTranscripts,
     meetingTitle,
-    markMeetingAsSaved,
+    endRecording,
     refetchMeetings,
     setCurrentMeeting,
     setMeetings,
@@ -388,13 +426,13 @@ export function useRecordingStop(
   });
 
   useEffect(() => {
-    (window as any).handleRecordingStop = (callApi: boolean = true) => {
+    window.handleRecordingStop = (callApi: boolean = true) => {
       handleRecordingStopRef.current(callApi);
     };
 
     // Cleanup on unmount
     return () => {
-      delete (window as any).handleRecordingStop;
+      delete window.handleRecordingStop;
     };
   }, []);
 

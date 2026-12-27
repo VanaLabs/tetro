@@ -15,7 +15,7 @@ import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
 import { useRecordingPostProcessing } from '@/contexts/RecordingPostProcessingProvider';
-import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
+import { RECOVERY_UPDATED, useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
 import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
@@ -63,9 +63,10 @@ export default function Home() {
   const router = useRouter();
 
   useEffect(() => {
-    // Track page view
-
-  }, []);
+    const refresh = () => { void refetchMeetings().catch(() => {}); };
+    window.addEventListener(RECOVERY_UPDATED, refresh);
+    return () => window.removeEventListener(RECOVERY_UPDATED, refresh);
+  }, [refetchMeetings]);
 
   // Startup recovery check
   useEffect(() => {
@@ -81,21 +82,14 @@ export default function Home() {
           return;
         }
 
-        // 1. Clean up old meetings (7+ days)
-        try {
-          await indexedDBService.deleteOldMeetings(7);
-        } catch (error) {
-          console.warn('⚠️ Failed to clean up old meetings:', error);
-        }
-
-        // 2. Clean up saved meetings (24+ hours after save)
+        // Never expire an unsaved recording.
         try {
           await indexedDBService.deleteSavedMeetings(24);
         } catch (error) {
           console.warn('⚠️ Failed to clean up saved meetings:', error);
         }
 
-        // 3. Always check for recoverable meetings on startup
+        // Check for recoverable meetings on startup
         // Don't skip based on sessionStorage - we need to check every time
         await checkForRecoverableTranscripts();
       } catch (error) {
@@ -106,17 +100,17 @@ export default function Home() {
     performStartupChecks();
   }, [checkForRecoverableTranscripts, recordingState.isRecording, status]);
 
-  // Watch for recoverable meetings changes and show dialog once per session
+  // A failed stop already has a Retry action. Only open the dialog for older work.
   useEffect(() => {
     // Only show dialog if we have meetings and haven't shown it yet this session
-    if (recoverableMeetings.length > 0) {
+    if (!recordingState.isRecording && !isSaving && !isProcessing && !isStopping && recoverableMeetings.some(m => !m.finalTranscript || m.lastUpdated < performance.timeOrigin)) {
       const shownThisSession = sessionStorage.getItem('recovery_dialog_shown');
       if (!shownThisSession) {
         setShowRecoveryDialog(true);
         sessionStorage.setItem('recovery_dialog_shown', 'true');
       }
     }
-  }, [recoverableMeetings]);
+  }, [recoverableMeetings, recordingState.isRecording, isSaving, isProcessing, isStopping]);
 
   // Handle recovery with toast notifications and navigation
   const handleRecovery = async (meetingId: string) => {
@@ -139,7 +133,7 @@ export default function Home() {
       }
     } catch (error) {
       toast.error('Failed to recover meeting', {
-        description: error instanceof Error ? error.message : 'Unknown error occurred',
+        description: error instanceof Error ? error.message : 'Your recovery copy is still here. Check storage space and try again.',
       });
       throw error;
     }
@@ -178,6 +172,10 @@ export default function Home() {
         onDelete={deleteRecoverableMeeting}
         onLoadPreview={loadMeetingTranscripts}
       />
+      {recoverableMeetings.length > 0 && !recordingState.isRecording && !startDisabled && !showRecoveryDialog &&
+        <button className="tetro-key self-center" onClick={() => setShowRecoveryDialog(true)}>
+          Recover unsaved meetings ({recoverableMeetings.length})
+        </button>}
       <div className="tetro-desk flex flex-1 overflow-hidden">
         <TranscriptPanel
           isProcessingStop={isProcessingStop}

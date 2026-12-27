@@ -178,5 +178,30 @@
     "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
     "size": 77691713,
     "source": "https://huggingface.co/Vana-Labs/stt-whisper/resolve/3f081b4446f20d1670d3e013bb7075c6ae1b69b8/ggml-tiny.bin"
+  },
+  "stt-lapillus-v3-armenian/config.json": {
+    "sha256": "04eaac7c31d0a9591db11e2a62284ea4c45da2672c6e8ead9a345967b036ee8b",
+    "size": 119,
+    "source": "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129/config.json"
+  },
+  "stt-lapillus-v3-armenian/vocab.txt": {
+    "sha256": "221b1dd978a2d8f4fe8a8e185e400c09f98d71c887de9099cb2f1154d321416b",
+    "size": 12946,
+    "source": "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129/vocab.txt"
+  },
+  "stt-lapillus-v3-armenian/nemo80.onnx": {
+    "sha256": "7ab6b0d1f57832e56f59aa7cab4289de50df7f8d5296cdfd281d9c9b7b8d73e0",
+    "size": 89473,
+    "source": "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129/nemo80.onnx"
+  },
+  "stt-lapillus-v3-armenian/encoder-model.int8.onnx": {
+    "sha256": "c673aebc0bf06d9082cbadb8e3b979f076af5b2564519bede8dd691ebaaed943",
+    "size": 132229419,
+    "source": "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129/encoder-model.int8.onnx"
+  },
+  "stt-lapillus-v3-armenian/decoder_joint-model.int8.onnx": {
+    "sha256": "9ae84aa0551793c7f305334a5dcb7edfd95a146fd95a2d0041f35e0ca472840b",
+    "size": 6057556,
+    "source": "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129/decoder_joint-model.int8.onnx"
   }
 }

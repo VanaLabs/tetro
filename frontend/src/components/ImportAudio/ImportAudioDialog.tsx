@@ -39,7 +39,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { useImportAudio, ImportResult } from '@/hooks/useImportAudio';
 import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
-import { batchLanguage, COHERE_MODEL, cohereLanguage, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
+import { isArmenianParakeetModel, batchLanguage, COHERE_MODEL, cohereLanguage, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 
@@ -356,7 +356,9 @@ export function ImportAudioDialog({
                             <span className="text-sm font-medium">Spoken language</span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Language selection isn&apos;t supported for Parakeet. It always uses automatic detection.
+                            {isArmenianParakeetModel(selectedModel?.name ?? '')
+                              ? 'This model transcribes Armenian only.'
+                              : "Language selection isn't supported for Parakeet. It always uses automatic detection."}
                           </p>
                         </div>
                       )}

@@ -116,7 +116,7 @@ impl MeetingsRepository {
         }
 
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path FROM meetings WHERE id = ? AND deleted_at IS NULL")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, pending_marks IS NOT NULL AS has_pending_marks FROM meetings WHERE id = ? AND deleted_at IS NULL")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;

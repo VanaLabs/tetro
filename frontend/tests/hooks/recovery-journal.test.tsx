@@ -5,9 +5,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 const meeting = { meetingId: 'session', folderPath: '/recordings/session', lastUpdated: Date.now() - 60000, transcriptCount: 0, title: 'QA' };
 const markMeetingSaved = mock(async (_id: string) => {});
 const saveMeeting = mock(async (_title: string, _rows: { text: string }[], _folder: string | null) => ({ meeting_id: 'saved' }));
+const success = mock(() => {});
 const warning = mock((_text: string) => {});
 let scenario = '';
-mock.module('sonner', () => ({ toast: { warning } }));
+mock.module('sonner', () => ({ toast: { warning, success } }));
 mock.module('../../src/services/indexedDBService', () => ({
   indexedDBService: {
     getMeetingMetadata: async () => meeting, getAllMeetings: async () => [meeting],
@@ -36,6 +37,10 @@ let api: ReturnType<typeof useTranscriptRecovery>;
 function Reader() { api = useTranscriptRecovery(); return null; }
 beforeEach(async () => {
   scenario = '';
+  Reflect.deleteProperty(meeting, 'finalTranscript');
+  Reflect.deleteProperty(meeting, 'marks');
+  meeting.meetingId = 'session';
+  success.mockClear();
   meeting.lastUpdated = Date.now() - 60000;
   await act(async () => { view = create(<Reader />); });
 });
@@ -78,5 +83,29 @@ test('quick relaunch finds recent lines while an active native session stays pro
 test('a stop still saving in this session does not trigger recovery', async () => {
   meeting.lastUpdated = Date.now();
   await act(async () => { await api.checkForRecoverableTranscripts(); });
+  expect(api.recoverableMeetings).toHaveLength(0);
+});
+
+test('a completed backup older than a week restores automatically with its own marks and exact transcript', async () => {
+  const id = '2274ab27-0406-4b0b-8ec8-a07dcaa1b740';
+  const finalTranscript = [{id:'line',text:'decision',timestamp:'10:01',audio_start_time:12}];
+  Object.assign(meeting, {meetingId:id, finalTranscript, marks:[12,42], lastUpdated:Date.now()-9*86400000});
+  await act(async () => { await api.checkForRecoverableTranscripts(); });
+  expect(saveMeeting.mock.calls[0] as unknown[]).toEqual(['QA',finalTranscript,meeting.folderPath,[12,42],id]);
+  expect(markMeetingSaved).toHaveBeenCalledWith(id);
+  expect(api.recoverableMeetings).toHaveLength(0);
+  expect(success).toHaveBeenCalledTimes(1);
+});
+
+test('a disconnected recording drive keeps the complete backup until a manual retry', async () => {
+  scenario = 'missing';
+  Object.assign(meeting,{finalTranscript:[],marks:[10]});
+  await act(async () => { await api.checkForRecoverableTranscripts(); });
+  expect(api.recoverableMeetings).toHaveLength(1);
+  expect(markMeetingSaved).not.toHaveBeenCalled();
+  expect(saveMeeting).not.toHaveBeenCalled();
+  scenario = '';
+  await act(async () => { await Promise.all([api.recoverMeeting('session'), api.recoverMeeting('session')]); });
+  expect(saveMeeting).toHaveBeenCalledTimes(1);
   expect(api.recoverableMeetings).toHaveLength(0);
 });

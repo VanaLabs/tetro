@@ -495,7 +495,8 @@ pub async fn api_process_transcript<R: Runtime>(
 
     let pool = state.db_manager.pool().clone();
     let glossary = crate::vocabulary::notes_glossary();
-    let highlights = crate::meeting_marks::highlights_for(state.db_manager.pool(), &m_id).await;
+    let highlights = crate::meeting_marks::highlights_for(state.db_manager.pool(), &m_id).await
+        .map_err(|_| "Could not load highlights for the summary. Please try again.".to_string())?;
     let final_prompt = [custom_prompt.unwrap_or_default(), highlights, glossary]
         .into_iter()
         .filter(|s| !s.trim().is_empty())

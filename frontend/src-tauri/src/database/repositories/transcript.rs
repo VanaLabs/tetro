@@ -43,34 +43,42 @@ impl TranscriptsRepository {
         meeting_title: &str,
         transcripts: &[TranscriptSegment],
         folder_path: Option<String>,
+        marks: &[u64],
+        recording_id: Option<Uuid>,
     ) -> Result<String, SqlxError> {
-        let meeting_id = format!("meeting-{}", Uuid::new_v4());
+        let meeting_id = format!("meeting-{}", recording_id.unwrap_or_else(Uuid::new_v4));
 
         let mut conn = pool.acquire().await?;
         let mut transaction = conn.begin().await?;
 
-        // A retry after the database save but before UI/marks cleanup must reuse
-        // the same meeting. Different imports receive different recording folders.
-        if let Some(folder) = folder_path.as_deref().filter(|s| !s.trim().is_empty()) {
-            if let Some((existing,deleted)) = sqlx::query_as::<_, (String,bool)>("SELECT id,deleted_at IS NOT NULL FROM meetings WHERE folder_path=? ORDER BY deleted_at IS NOT NULL LIMIT 1")
-                .bind(folder).fetch_optional(&mut *transaction).await? {
-                if deleted { return Err(SqlxError::Protocol("Restore the recording from Trash before retrying recovery.".into())); }
-                transaction.commit().await?;
-                return Ok(existing);
-            }
+        // The recording UUID survives a lost reply, including transcript-only
+        // sessions. Older recovery entries only have the recording folder.
+        let folder = folder_path.as_deref().filter(|s| !s.trim().is_empty());
+        if let Some((existing, deleted)) = sqlx::query_as::<_, (String, bool)>(
+            "SELECT id, deleted_at IS NOT NULL FROM meetings WHERE id = ?1 OR folder_path = ?2
+             ORDER BY id = ?1 DESC, deleted_at IS NOT NULL LIMIT 1",
+        )
+        .bind(&meeting_id)
+        .bind(folder)
+        .fetch_optional(&mut *transaction)
+        .await? {
+            if deleted { return Err(SqlxError::Protocol("Restore the recording from Trash before retrying recovery.".into())); }
+            transaction.commit().await?;
+            return Ok(existing);
         }
 
         let now = Utc::now();
 
         // 1. Create the new meeting
         let result = sqlx::query(
-            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, pending_marks) VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(&meeting_id)
         .bind(meeting_title)
         .bind(now)
         .bind(now)
         .bind(&folder_path)
+        .bind(if marks.is_empty() { None } else { Some(serde_json::json!(marks).to_string()) })
         .execute(&mut *transaction)
         .await;
 
@@ -199,9 +207,9 @@ mod tests {
     async fn meeting_list_and_pages_preserve_times_ties_labels_and_retries() {
         let db = database().await;
         let folder = Some("/example/recording".to_string());
-        let id = TranscriptsRepository::save_transcript(&db, "Test", &lines(), folder.clone()).await.unwrap();
-        assert_eq!(TranscriptsRepository::save_transcript(&db, "Test", &lines(), folder).await.unwrap(), id);
-        TranscriptsRepository::save_transcript(&db, "Empty", &[], None).await.unwrap();
+        let id = TranscriptsRepository::save_transcript(&db, "Test", &lines(), folder.clone(), &[], None).await.unwrap();
+        assert_eq!(TranscriptsRepository::save_transcript(&db, "Test", &lines(), folder, &[], None).await.unwrap(), id);
+        TranscriptsRepository::save_transcript(&db, "Empty", &[], None, &[], None).await.unwrap();
         sqlx::query("UPDATE transcripts SET speaker = CASE WHEN transcript='Line 100' THEN 'Անի' ELSE '' END")
             .execute(&db).await.unwrap();
         let list = MeetingsRepository::get_meetings(&db).await.unwrap();
@@ -221,11 +229,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn retry_after_a_failed_meeting_save_or_lost_reply_is_complete_and_unique() {
+        let db = database().await;
+        let recording = Some(Uuid::new_v4());
+        let rows = lines();
+        sqlx::query("CREATE TRIGGER busy BEFORE INSERT ON transcripts WHEN NEW.transcript='Line 200'
+            BEGIN SELECT RAISE(ABORT,'write failed'); END").execute(&db).await.unwrap();
+        let save = || TranscriptsRepository::save_transcript(&db, "Test", &rows, None, &[12, 42], recording);
+        for _ in 0..3 { assert!(save().await.is_err()); }
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM meetings").fetch_one(&db).await.unwrap(), 0);
+        sqlx::query("DROP TRIGGER busy").execute(&db).await.unwrap();
+        let id = save().await.unwrap();
+        assert_eq!(save().await.unwrap(), id);
+        assert_eq!(crate::meeting_marks::marks_for(&db, &id).await.unwrap(), [12., 42.]);
+        let full = MeetingsRepository::get_meeting(&db, &id).await.unwrap().unwrap();
+        assert_eq!(full.transcripts.len(), rows.len());
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM meetings").fetch_one(&db).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
     async fn failure_in_later_batch_rolls_back_entire_recording() {
         let db = database().await;
         sqlx::query("CREATE TRIGGER reject_late BEFORE INSERT ON transcripts WHEN NEW.transcript='Line 200'
             BEGIN SELECT RAISE(ABORT,'write failed'); END").execute(&db).await.unwrap();
-        assert!(TranscriptsRepository::save_transcript(&db, "Test", &lines(), None).await.is_err());
+        assert!(TranscriptsRepository::save_transcript(&db, "Test", &lines(), None, &[], None).await.is_err());
         for table in ["meetings", "transcripts"] {
             let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}")).fetch_one(&db).await.unwrap();
             assert_eq!(n, 0);

@@ -8,6 +8,7 @@ test('bundled transcription names state language coverage and model family', () 
     const label = parakeetDisplayName(id);
     assert.match(label, /^(Multilingual|English|Armenian) · (Parakeet|NVIDIA FastConformer)/);
   }
+  assert.match(parakeetDisplayName('stt-lapillus-v3-armenian'), /^Armenian · Lapillus v3 · INT8 .*experimental/);
   assert.match(parakeetDisplayName('personal-model'), /^Language coverage unknown ·/);
 });
 

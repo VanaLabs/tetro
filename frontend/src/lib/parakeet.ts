@@ -77,6 +77,12 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
     recommendation: 'Recommended for Armenian',
     tier: 'balanced'
   },
+  'stt-lapillus-v3-armenian': {
+    friendlyName: parakeetDisplayName('stt-lapillus-v3-armenian'),
+    tagline: 'Armenian only. May miss short, quiet phrases.',
+    languages: 'Armenian',
+    tier: 'balanced'
+  },
   'stt-cohere-nano-multilingual': {
     friendlyName: parakeetDisplayName('stt-cohere-nano-multilingual'),
     tagline: 'Real time. English, Chinese, Japanese and 11 more languages.',
@@ -107,6 +113,11 @@ export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> 
     size_mb: 137,
     accuracy: 'High',
     speed: 'Fast',
+    quantization: 'Int8'
+  },
+  'stt-lapillus-v3-armenian': {
+    description: 'Lapillus v3 for Armenian (experimental)',
+    size_mb: 138,
     quantization: 'Int8'
   },
   'stt-cohere-nano-multilingual': {

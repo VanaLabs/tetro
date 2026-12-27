@@ -161,7 +161,7 @@ export function useDownloadProgressToast() {
     }, delay);
   }, []);
 
-  const dismissCancelledDownload = useCallback((modelName: string) => {
+  const clearDownloadToast = useCallback((modelName: string) => {
     toast.dismiss(`download-${modelName}`);
     setDownloads(prev => { const next = new Map(prev); next.delete(modelName); return next; });
     setDismissedModels(prev => { const next = new Set(prev); next.delete(modelName); return next; });
@@ -241,7 +241,7 @@ export function useDownloadProgressToast() {
           displayName: getModelDisplayName(modelName),
           progress,
           downloadedMb: downloaded_mb ?? 0,
-          totalMb: total_mb ?? 670,
+          totalMb: total_mb ?? 0,
           speedMbps: speed_mbps ?? 0,
           status: status === 'cancelled'
             ? 'cancelled'
@@ -250,31 +250,19 @@ export function useDownloadProgressToast() {
               : 'downloading',
         };
 
-        if (downloadData.status === 'cancelled') {
-          dismissCancelledDownload(modelName);
+        if (downloadData.status !== 'downloading') {
+          clearDownloadToast(modelName);
           return;
         }
         updateDownload(modelName, downloadData);
       }
     );
 
+    // Settings and the activation bridge announce success. Explicitly dismiss
+    // the persistent progress card even if the last progress event was 99%.
     const unlistenComplete = listen<{ modelName: string }>(
       'parakeet-model-download-complete',
-      (event) => {
-        const { modelName } = event.payload;
-        const downloadData: DownloadProgress = {
-          modelName,
-          displayName: getModelDisplayName(modelName),
-          progress: 100,
-          downloadedMb: 670,
-          totalMb: 670,
-          speedMbps: 0,
-          status: 'completed',
-        };
-        updateDownload(modelName, downloadData);
-        // Clean up after 4 seconds (completion toast duration is 3s + 1s buffer)
-        cleanupDownload(modelName, 4000, 'completed');
-      }
+      event => clearDownloadToast(event.payload.modelName)
     );
 
     const unlistenError = listen<{ modelName: string; error: string }>(
@@ -286,7 +274,7 @@ export function useDownloadProgressToast() {
           displayName: getModelDisplayName(modelName),
           progress: 0,
           downloadedMb: 0,
-          totalMb: 670,
+          totalMb: 0,
           speedMbps: 0,
           status: 'error',
           error: categorizeError(error),
@@ -302,7 +290,7 @@ export function useDownloadProgressToast() {
       unlistenComplete.then((fn) => fn());
       unlistenError.then((fn) => fn());
     };
-  }, [updateDownload, cleanupDownload, dismissCancelledDownload]);
+  }, [updateDownload, cleanupDownload, clearDownloadToast]);
 
   // Listen to Built-in AI summary model download events
   useEffect(() => {
@@ -336,7 +324,7 @@ export function useDownloadProgressToast() {
       };
 
       if (downloadData.status === 'cancelled') {
-        dismissCancelledDownload(model);
+        clearDownloadToast(model);
         return;
       }
 
@@ -353,7 +341,7 @@ export function useDownloadProgressToast() {
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [updateDownload, cleanupDownload, dismissCancelledDownload]);
+  }, [updateDownload, cleanupDownload, clearDownloadToast]);
 
   return { downloads };
 }

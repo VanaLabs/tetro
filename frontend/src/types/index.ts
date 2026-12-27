@@ -122,6 +122,7 @@ export interface SummaryProcessResponse {
 
 // Pagination types for optimized transcript loading
 export interface MeetingMetadata {
+  has_pending_marks?: boolean;
   id: string;
   title: string;
   created_at: string;

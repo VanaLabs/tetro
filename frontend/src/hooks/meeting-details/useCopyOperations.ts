@@ -250,7 +250,7 @@ export function useCopyOperations({
       if (!notes.trim()) { toast.error('There’s no summary to export yet'); return; }
       const all = await fetchAllTranscripts(meeting.id);
       const duration = all.reduce((m, t) => Math.max(m, t.audio_end_time ?? 0), 0);
-      const marks = await invokeTauri<{ at_seconds: number }[]>('api_get_meeting_marks', { meetingId: meeting.id }).catch(() => []);
+      const marks = await invokeTauri<{ at_seconds: number }[]>('api_get_meeting_marks', { meetingId: meeting.id });
       const when = new Date(meeting.created_at);
       const parts = [
         ['---', `title: "${meetingTitle.replace(/"/g, '\\"')}"`, `date: ${when.toISOString()}`, ...(duration ? [`duration: ${minutes(duration)}`] : []), 'source: Tetro', '---'].join('\n'),
@@ -258,7 +258,7 @@ export function useCopyOperations({
       ];
       if (marks.length) {
         parts.push('## Marked moments\n\n' + marks.map(m => {
-          const around = all.filter(t => (t.audio_end_time ?? 0) >= m.at_seconds - 30 && (t.audio_start_time ?? 0) <= m.at_seconds + 20).map(t => t.text.trim()).join(' ');
+          const around = all.filter(t => t.audio_start_time != null && (t.audio_end_time ?? t.audio_start_time) >= m.at_seconds - 30 && t.audio_start_time <= m.at_seconds + 20).map(t => t.text.trim()).join(' ');
           return `- **${clock(m.at_seconds)}** ${around}`.trim();
         }).join('\n'));
       }

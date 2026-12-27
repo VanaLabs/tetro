@@ -1,6 +1,6 @@
-import { resolveTranscriptionRoute } from './transcription-language-routing';
+import { isArmenianParakeetModel, resolveTranscriptionRoute } from './transcription-language-routing';
 export function modelUseNote(provider: string, model: string, selected: boolean): string {
-  if (selected && provider === 'parakeet' && model === 'stt-fastconformer-armenian') return 'Currently used for Armenian transcription.';
+  if (selected && provider === 'parakeet' && isArmenianParakeetModel(model)) return 'Currently used for Armenian transcription.';
   if (provider === 'builtin-ai') return selected ? 'Currently used for summaries.' : '';
   const languages = [['en', 'English'], ['ru', 'Russian'], ['hy', 'Armenian']].filter(([code]) => {
     const route = resolveTranscriptionRoute(code);

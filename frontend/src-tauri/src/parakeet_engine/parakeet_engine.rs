@@ -142,6 +142,15 @@ const ARMENIAN_FASTCONFORMER_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "vocab.txt", exact_bytes: 12_946 },
 ];
 
+pub(super) const LAPILLUS_ID: &str = "stt-lapillus-v3-armenian";
+const LAPILLUS_ARTIFACTS: &[ArtifactSpec] = &[
+    ArtifactSpec { filename: "config.json", exact_bytes: 119 },
+    ArtifactSpec { filename: "vocab.txt", exact_bytes: 12_946 },
+    ArtifactSpec { filename: "nemo80.onnx", exact_bytes: 89_473 },
+    ArtifactSpec { filename: "encoder-model.int8.onnx", exact_bytes: 132_229_419 },
+    ArtifactSpec { filename: "decoder_joint-model.int8.onnx", exact_bytes: 6_057_556 },
+];
+
 const COHERE_NANO_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "encoder.int8.onnx", exact_bytes: 791_576_648 },
     ArtifactSpec { filename: "decoder.int8.onnx", exact_bytes: 143_215_704 },
@@ -194,6 +203,16 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         // Vana Labs ONNX export of CohereLabs/cohere-transcribe-2.0-nano @ 5c711e69 (Apache 2.0), pinned to a commit.
         source_base_url: "https://huggingface.co/Vana-Labs/stt-cohere-nano-multilingual/resolve/240daae664a9daa64ec8f1fbc810081f24e25bf6",
         artifacts: COHERE_NANO_ARTIFACTS,
+    },
+    ModelSpec {
+        name: LAPILLUS_ID,
+        kind: ModelKind::Transducer,
+        size_mb: 138,
+        quantization: QuantizationType::Int8,
+        speed: "Fast (Armenian)",
+        description: "Experimental Lapillus v3 by Davit Ghazaryan, based on NVIDIA FastConformer (CC BY 4.0). Modified for ONNX INT8.",
+        source_base_url: "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129",
+        artifacts: LAPILLUS_ARTIFACTS,
     },
 ];
 
@@ -1540,6 +1559,58 @@ mod tests {
             },
         );
         (temp_dir, engine, model_dir)
+    }
+
+    #[tokio::test]
+    async fn lapillus_is_optional_and_rejects_same_size_corruption() {
+        let dir = tempdir().unwrap();
+        let engine = ParakeetEngine::new_with_models_dir(Some(dir.path().to_owned())).unwrap();
+        let spec = find_model_spec(LAPILLUS_ID).unwrap();
+        let catalog: serde_json::Value = serde_json::from_str(include_str!("../../model-fingerprints.json")).unwrap();
+        assert_eq!(spec.exact_bytes(), 138_389_513);
+        for file in spec.artifacts {
+            let entry = &catalog[format!("{LAPILLUS_ID}/{}", file.filename)];
+            assert_eq!(entry["source"], format!("{}/{}", spec.source_base_url, file.filename));
+            assert_eq!(entry["size"], file.exact_bytes);
+        }
+        let path = engine.models_dir.join(LAPILLUS_ID);
+        for installed in [false, true] {
+            if installed {
+                std::fs::create_dir(&path).unwrap();
+                for file in spec.artifacts {
+                    std::fs::File::create(path.join(file.filename)).unwrap().set_len(file.exact_bytes).unwrap();
+                }
+            }
+            let models = engine.discover_models().await.unwrap();
+            let model = models.iter().find(|m| m.name == LAPILLUS_ID).unwrap();
+            if installed {
+                assert!(matches!(model.status, ModelStatus::Corrupted { .. }));
+            } else {
+                assert!(matches!(model.status, ModelStatus::Missing));
+            }
+            assert!(models.iter().any(|m| m.name == "stt-fastconformer-armenian"));
+            assert!(engine.load_model(LAPILLUS_ID).await.is_err());
+        }
+    }
+
+    /// Uses a fresh directory and the same pinned downloader as Settings.
+    #[tokio::test]
+    #[ignore = "downloads the public Lapillus model (138 MB)"]
+    async fn lapillus_download_from_pinned_source() {
+        let dir = tempdir().unwrap();
+        let engine = ParakeetEngine::new_with_models_dir(Some(dir.path().to_owned())).unwrap();
+        engine.discover_models().await.unwrap();
+        engine.download_model(LAPILLUS_ID, None).await.unwrap();
+        let models = engine.discover_models().await.unwrap();
+        assert!(models.iter().any(|m| m.name == LAPILLUS_ID && matches!(m.status, ModelStatus::Available)));
+        assert!(models.iter().any(|m| m.name == "stt-fastconformer-armenian" && matches!(m.status, ModelStatus::Missing)));
+        engine.load_model(LAPILLUS_ID).await.unwrap();
+        if let Ok(audio) = std::env::var("LAPILLUS_TEST_WAV") {
+            let samples = crate::audio::decoder::decode_audio_file(Path::new(&audio)).unwrap().to_whisper_format();
+            let text = engine.transcribe_audio(samples).await.unwrap();
+            assert!(text.chars().any(|ch| ('Ա'..='և').contains(&ch)));
+        }
+        engine.unload_model().await;
     }
 
     async fn test_model_status(engine: &ParakeetEngine) -> ModelStatus {

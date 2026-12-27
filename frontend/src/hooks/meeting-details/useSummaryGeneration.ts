@@ -315,7 +315,11 @@ export function useSummaryGeneration({
       startSummaryPolling(meeting.id, processId, result =>
         pollingResultRef.current(result, generationId, isRegeneration));
     } catch (error) {
-      await failGeneration(generationId, isRegeneration, error instanceof Error ? error.message : 'Summary generation failed.');
+      // Tauri rejects with a string. Only expose the known user-facing message.
+      const message = error instanceof Error ? error.message
+        : error === 'Could not load highlights for the summary. Please try again.' ? error
+        : 'Summary generation failed.';
+      await failGeneration(generationId, isRegeneration, message);
     }
   }, [
     failGeneration,

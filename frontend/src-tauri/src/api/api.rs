@@ -145,6 +145,7 @@ pub struct MeetingTranscript {
 /// Meeting metadata without transcripts (for pagination)
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MeetingMetadata {
+    pub has_pending_marks: bool,
     pub id: String,
     pub title: String,
     pub created_at: String,
@@ -504,6 +505,7 @@ pub async fn api_get_meeting_metadata<R: Runtime>(
         Ok(Some(meeting)) => {
             log_info!("Successfully retrieved meeting metadata {}", meeting_id);
             Ok(MeetingMetadata {
+                has_pending_marks: meeting.has_pending_marks,
                 id: meeting.id,
                 title: meeting.title,
                 created_at: meeting.created_at.0.to_rfc3339(),
@@ -601,6 +603,8 @@ pub async fn api_save_transcript<R: Runtime>(
     meeting_title: String,
     transcripts: Vec<serde_json::Value>,
     folder_path: Option<String>,
+    marks: Option<Vec<u64>>,
+    recording_id: Option<uuid::Uuid>,
     auth_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
@@ -627,6 +631,8 @@ pub async fn api_save_transcript<R: Runtime>(
         &meeting_title,
         &transcripts_to_save,
         folder_path,
+        marks.as_deref().unwrap_or_default(),
+        recording_id,
     )
     .await
     {

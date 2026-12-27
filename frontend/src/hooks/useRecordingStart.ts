@@ -191,6 +191,12 @@ export function useRecordingStart(
       setIsRecording(false); // Reset state on error
 
       if (isRuntimeError) return;
+      if (errorMsg.includes('previous recording still needs to be saved')) {
+        toast.warning('Save the previous recording first', {
+          action: { label: 'Retry', onClick: () => void window.handleRecordingStop?.(true) },
+        });
+        return;
+      }
       toast.error('Couldn’t start recording', {
         description: /microphone|device|input|output|permission|system audio/i.test(errorMsg)
           ? 'Check your microphone and computer audio in Audio, then try again.'

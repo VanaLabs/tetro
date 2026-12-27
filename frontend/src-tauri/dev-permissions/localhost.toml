@@ -154,7 +154,7 @@ commands.allow = [
   "api_get_shortcuts",
   "api_set_shortcuts",
   "api_get_meeting_marks",
-  "api_add_meeting_marks",
+  "api_finish_meeting_marks",
   "api_delete_meeting_mark",
   "api_list_action_items",
   "api_set_action_item_done",

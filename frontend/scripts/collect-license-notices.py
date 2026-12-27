@@ -45,6 +45,39 @@ for folder in (ROOT/'vendor').glob('*'):
 result=('Tetro — Open-source notices\n\n'
         'Project code: MIT. The Tetro name, wordmark, logos, app icons and identity artwork\n'
         'are reserved to Vana Labs. See BRAND.md in the source repository.\n\n'
+        '''Optional Armenian transcription model — Lapillus v3
+
+Davit Ghazaryan created Lapillus v3 from Lapillus v1, based on NVIDIA Armenian FastConformer.
+Vana Labs exported the RNN-T model to ONNX and applied dynamic INT8 quantization.
+Model license: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Original: https://huggingface.co/davitlive5/Lapillus-v3
+Base: https://huggingface.co/nvidia/stt_hy_fastconformer_hybrid_large_pc
+Conversion and tests: https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian
+
+Feature extraction and conversion tools: https://github.com/istupakov/onnx-asr
+MIT License
+
+Copyright (c) 2025 Ilya Stupakov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+'''
         'Project code license\n\n'+(ROOT/'LICENSE.md').read_text()+'\n\nDependency notices\n')
 for text,names in groups.values(): result+='\n'+'─'*64+'\n'+'\n'.join(sorted(set(names)))+'\n\n'+text+'\n'
 result += '\nFFmpeg 8.0.3 — VanaLabs audio-only build (LGPL-2.1-or-later)\nSource and build recipe: https://github.com/VanaLabs/tetro/releases/tag/ffmpeg-8.0.3-tetro.1\n\n' + (FRONT/'scripts/ffmpeg/COPYING.LGPLv2.1').read_text()

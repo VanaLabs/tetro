@@ -5,6 +5,8 @@ export const ARMENIAN_WHISPER_MODELS = [ARMENIAN_WHISPER_MODEL];
 export const isArmenianWhisperModel = (name: string) => ARMENIAN_WHISPER_MODELS.includes(name) || /-hy(-|$)/.test(name);
 export const DEFAULT_PARAKEET_MODEL = 'stt-parakeet-multilingual';
 export const ARMENIAN_PARAKEET_MODEL = 'stt-fastconformer-armenian';
+export const LAPILLUS_MODEL = 'stt-lapillus-v3-armenian';
+export const isArmenianParakeetModel = (id: string) => id === ARMENIAN_PARAKEET_MODEL || id === LAPILLUS_MODEL;
 export const ARMENIAN_PARAKEET_SIZE_MB = 137;
 
 // Multilingual Whisper models can also transcribe Armenian; English-only variants cannot.
@@ -147,6 +149,12 @@ export async function applyTranscriptionLanguageSelection({
   if (route.kind === 'switch' && route.requiresParakeetModel) {
     const [parakeet, whisper] = await Promise.all([listParakeetModels(), listWhisperModels()]);
     const nvidiaAvailable = parakeet.some(model => model.name === ARMENIAN_PARAKEET_MODEL && model.status === 'Available');
+    if (!useRecommendedArmenianModel && currentConfig.provider === 'parakeet'
+      && currentConfig.model === LAPILLUS_MODEL
+      && parakeet.some(model => model.name === LAPILLUS_MODEL && model.status === 'Available')) {
+      await saveLanguage(languageCode);
+      return { status: 'applied', config: currentConfig };
+    }
     const compatibleWhisper = whisper.filter(model => model.status === 'Available' && whisperSupportsArmenian(model.name));
     const currentWhisper = currentConfig.provider === 'localWhisper'
       ? compatibleWhisper.find(model => model.name === currentConfig.model) : undefined;

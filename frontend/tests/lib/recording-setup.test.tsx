@@ -5,6 +5,7 @@ import { recordingLanguageCode, recordingLanguageLabel } from '../../src/lib/rec
 import { RecordingReady } from '../../src/components/tetro/RecordingReady';
 
 test('fixed-language engines show their actual language even with an old global preference', () => {
+  expect(recordingLanguageLabel('parakeet', 'stt-lapillus-v3-armenian', 'en')).toBe('Armenian');
   expect(recordingLanguageLabel('parakeet', 'stt-fastconformer-armenian', 'en')).toBe('Armenian');
   expect(recordingLanguageLabel('parakeet', 'stt-parakeet-english', 'hy')).toBe('English');
   expect(recordingLanguageLabel('parakeet', 'armenian-fastconformer-hy-int8', 'auto')).toBe('Armenian');

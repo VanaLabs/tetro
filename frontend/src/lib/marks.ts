@@ -15,10 +15,30 @@ export function addPendingMark(atSeconds: number) {
 export function clearPendingMarks() { pending = []; notify(); }
 export function subscribePendingMarks(fn: (marks: number[]) => void) { listeners.add(fn); fn([...pending]); return () => { listeners.delete(fn); }; }
 
-/** Saves pending marks onto a just-saved meeting, then clears them. */
-export async function savePendingMarks(meetingId: string) {
-  if (!pending.length) return;
-  const marks = pending.map(at_seconds => ({ at_seconds }));
-  pending = []; notify();
-  try { await invoke('api_add_meeting_marks', { meetingId, marks }); } catch (e) { console.error('Failed to save marked moments', e); }
+/** Capture this recording before stop processing yields to other events. */
+export function recordingMarks() {
+  const batch = pending;
+  return {
+    times: [...batch],
+    saved() {
+      // A delayed save must never clear a new recording's timestamps.
+      if (pending === batch) clearPendingMarks();
+    },
+  };
+}
+
+/** The timestamps are already readable on the meeting. Finish in the background. */
+export async function finishMeetingMarks(meetingId: string, signal: AbortSignal) {
+  let failure: unknown;
+  for (const delay of [0, 400, 1600]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (signal.aborted) return;
+    try {
+      await invoke('api_finish_meeting_marks', { meetingId });
+      return;
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
 }

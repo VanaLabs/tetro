@@ -127,10 +127,18 @@ export function TranscriptPanel({
     find.setQuery(arrivedQuery);
   }, [arrivedQuery, meetingId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [marks, setMarks] = useState<number[]>([]);
+  const [marksError, setMarksError] = useState(false);
+  const [marksRevision, retryMarks] = useState(0);
   useEffect(() => {
+    let cancelled = false;
+    setMarks([]);
+    setMarksError(false);
     if (!meetingId) return;
-    invoke<{ at_seconds: number }[]>('api_get_meeting_marks', { meetingId }).then(m => setMarks(m.map(x => x.at_seconds))).catch(() => setMarks([]));
-  }, [meetingId]);
+    invoke<{ at_seconds: number }[]>('api_get_meeting_marks', { meetingId })
+      .then(rows => { if (!cancelled) setMarks(rows.map(row => row.at_seconds)); })
+      .catch(() => { if (!cancelled) setMarksError(true); });
+    return () => { cancelled = true; };
+  }, [meetingId, marksRevision]);
 
   // Hand corrections. A one-word fix offers to fix the same word in every other line.
   const [replaceOffer, setReplaceOffer] = useState<{ from: string; to: string; lines: { id: string; text: string; count: number }[] } | null>(null);
@@ -194,6 +202,9 @@ export function TranscriptPanel({
 
       <FindBar find={find} loading={searchLoading} error={searchError} />
       {searchError && <button className="tetro-link" onClick={() => setSearchRevision(r => r + 1)}>Retry full transcript search</button>}
+      {marksError && <div className="tetro-replace-offer" role="status">
+        Couldn’t load highlights. <button className="tetro-link" onClick={() => retryMarks(r => r + 1)}>Retry</button>
+      </div>}
       {marks.length > 0 && <MarksStrip marks={marks} segments={displaySegments} />}
       {replaceOffer && (() => {
         const total = replaceOffer.lines.reduce((n, l) => n + l.count, 0);

@@ -5,6 +5,7 @@ import { MeetingSummary, SummaryProcessResponse, Transcript } from "@/types";
 import PageContent from "./page-content";
 import { useRouter, useSearchParams } from "next/navigation";
 
+import { useHighlightRecovery } from '@/hooks/meeting-details/useHighlightRecovery';
 import { toast } from 'sonner';
 import { invoke } from "@tauri-apps/api/core";
 import { RECOMMENDED_SUMMARY_MODEL } from "@/lib/recommended-models";
@@ -55,6 +56,8 @@ function MeetingDetailsContent() {
     meetingId: meetingId || '',
     initialCount: source === 'recording' && recordingPosition?.meetingId === meetingId ? recordingPosition.count : 0,
   });
+
+  useHighlightRecovery(meetingId, metadata?.id === meetingId && !!metadata?.has_pending_marks);
 
   // First-run fallback when no summary model is saved yet: Qwen 3.5 2B, on this device if it's
   // downloaded, otherwise through Ollama if it's pulled there.

@@ -1,4 +1,4 @@
-use crate::parakeet_engine::parakeet_engine::{is_download_cancelled, CancelDownloadOutcome};
+use crate::parakeet_engine::parakeet_engine::{is_download_cancelled, CancelDownloadOutcome, LAPILLUS_ID};
 use crate::parakeet_engine::{DownloadProgress, ModelInfo, ParakeetEngine};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -198,6 +198,7 @@ pub async fn parakeet_validate_model_ready() -> Result<String, String> {
 
         let available_models: Vec<_> = models
             .iter()
+            .filter(|model| model.name != LAPILLUS_ID)
             .filter(|model| matches!(model.status, crate::parakeet_engine::ModelStatus::Available))
             .collect();
 
@@ -276,7 +277,7 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
 
         if engine.is_model_loaded().await {
             if let Some(current) = engine.get_current_model().await {
-                if model_to_load.as_ref().map_or(true,|configured| configured == &current) {
+                if model_to_load.as_ref().map_or(current != LAPILLUS_ID, |configured| configured == &current) {
                     return Ok(current);
                 }
             }
@@ -290,6 +291,8 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
 
         let available_models: Vec<_> = models
             .iter()
+            // Experimental models require explicit selection, including during fallback.
+            .filter(|model| model.name != LAPILLUS_ID || model_to_load.as_deref() == Some(LAPILLUS_ID))
             .filter(|model| matches!(model.status, crate::parakeet_engine::ModelStatus::Available))
             .collect();
 

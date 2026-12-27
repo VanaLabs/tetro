@@ -196,6 +196,7 @@ export function ParakeetModelManager({
             progressThrottleRef.current.delete(modelName);
 
             toast.success(`${displayName} ready`, {
+              id: `parakeet-ready-${modelName}`,
               description: 'Model downloaded and ready to use',
               duration: 4000
             });

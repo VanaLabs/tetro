@@ -1,3 +1,4 @@
+import type { Transcript } from '@/types';
 /**
  * IndexedDB Service for Transcript Recovery
  * Provides browser-based persistence for meeting transcripts and metadata
@@ -6,12 +7,14 @@
 
 // Database schema interfaces
 export interface MeetingMetadata {
-  meetingId: string;          // Primary key: "meeting-{timestamp}"
+  meetingId: string;          // Stable for the lifetime of one recording
   title: string;              // Meeting title
   startTime: number;          // Unix timestamp (ms)
   lastUpdated: number;        // Unix timestamp (ms)
   transcriptCount: number;    // Number of transcript segments
   savedToSQLite: boolean;     // Flag: saved to backend DB
+  marks?: number[];
+  finalTranscript?: Transcript[]; // Present only after the stop handler has drained all lines.
   folderPath?: string;        // Path to recording folder
 }
 
@@ -55,6 +58,7 @@ class IndexedDBService {
 
         request.onerror = () => {
           console.error('Failed to open IndexedDB:', request.error);
+          this.initPromise = null;
           reject(request.error);
         };
 
@@ -94,25 +98,26 @@ class IndexedDBService {
 
   // Meeting operations
 
-  /**
-   * Save or update meeting metadata
-   */
-  async saveMeetingMetadata(metadata: MeetingMetadata): Promise<void> {
-    try {
-      if (!this.db) await this.init();
-
-      const transaction = this.db!.transaction(['meetings'], 'readwrite');
-      const store = transaction.objectStore('meetings');
-
-      await new Promise<void>((resolve, reject) => {
-        const request = store.put(metadata);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-      });
-    } catch (error) {
-      console.warn('Failed to save meeting metadata to IndexedDB:', error);
-      // Fail silently - don't interrupt recording
-    }
+  // Read and patch in one transaction. A late folder lookup must never replace
+  // a newer highlight, completed snapshot, or successful save acknowledgement.
+  async updateRecording(meetingId: string, patch: Partial<MeetingMetadata>): Promise<void> {
+    if (!this.db) await this.init();
+    const tx = this.db!.transaction('meetings', 'readwrite', { durability: 'strict' });
+    const store = tx.objectStore('meetings');
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Recording backup was interrupted'));
+      const get = store.get(meetingId);
+      get.onsuccess = () => {
+        const current: MeetingMetadata | undefined = get.result;
+        if (current?.savedToSQLite || (current?.finalTranscript && !patch.savedToSQLite)) return;
+        const now = Date.now();
+        store.put({
+          startTime: now, transcriptCount: 0, savedToSQLite: false, title: 'New recording',
+          ...current, ...patch, meetingId, lastUpdated: now,
+        });
+      };
+    });
   }
 
   /**
@@ -161,7 +166,7 @@ class IndexedDBService {
       });
     } catch (error) {
       console.error('Failed to get meetings from IndexedDB:', error);
-      return [];
+      throw error;
     }
   }
 
@@ -169,31 +174,7 @@ class IndexedDBService {
    * Mark meeting as saved to SQLite
    */
   async markMeetingSaved(meetingId: string): Promise<void> {
-    try {
-      if (!this.db) await this.init();
-
-      const transaction = this.db!.transaction(['meetings'], 'readwrite');
-      const store = transaction.objectStore('meetings');
-
-      return new Promise((resolve, reject) => {
-        const getRequest = store.get(meetingId);
-        getRequest.onsuccess = () => {
-          const meeting = getRequest.result;
-          if (meeting) {
-            meeting.savedToSQLite = true;
-            meeting.lastUpdated = Date.now();
-            const putRequest = store.put(meeting);
-            putRequest.onsuccess = () => resolve();
-            putRequest.onerror = () => reject(putRequest.error);
-          } else {
-            resolve();
-          }
-        };
-        getRequest.onerror = () => reject(getRequest.error);
-      });
-    } catch (error) {
-      console.warn('Failed to mark meeting as saved:', error);
-    }
+    await this.updateRecording(meetingId, { savedToSQLite: true, finalTranscript: undefined, marks: undefined });
   }
 
   /**
@@ -255,7 +236,7 @@ class IndexedDBService {
         request.onerror = () => reject(request.error);
       });
 
-      if (meeting) {
+      if (meeting && !meeting.finalTranscript && !meeting.savedToSQLite) {
         meeting.lastUpdated = Date.now();
         meeting.transcriptCount += 1;
         await new Promise<void>((resolve, reject) => {
@@ -320,53 +301,6 @@ class IndexedDBService {
   }
 
   // Cleanup operations
-
-  /**
-   * Delete meetings older than specified days
-   * @param daysOld Number of days threshold
-   * @returns Number of meetings deleted
-   */
-  async deleteOldMeetings(daysOld: number): Promise<number> {
-    try {
-      if (!this.db) await this.init();
-
-      const cutoffTime = Date.now() - (daysOld * 24 * 60 * 60 * 1000);
-      const transaction = this.db!.transaction(['meetings', 'transcripts'], 'readwrite');
-      const meetingsStore = transaction.objectStore('meetings');
-      const transcriptsStore = transaction.objectStore('transcripts');
-
-      // Get all meetings
-      const allMeetings = await new Promise<MeetingMetadata[]>((resolve, reject) => {
-        const request = meetingsStore.getAll();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-
-      let deletedCount = 0;
-
-      for (const meeting of allMeetings) {
-        if (meeting.lastUpdated < cutoffTime) {
-          // Delete transcripts
-          await this.deleteTranscriptsForMeetingInternal(transcriptsStore, meeting.meetingId);
-
-          // Delete meeting
-          await new Promise<void>((resolve, reject) => {
-            const request = meetingsStore.delete(meeting.meetingId);
-            request.onsuccess = () => resolve();
-            request.onerror = () => reject(request.error);
-          });
-
-          deletedCount++;
-        }
-      }
-
-      console.log(`Cleaned up ${deletedCount} old meetings`);
-      return deletedCount;
-    } catch (error) {
-      console.error('Failed to delete old meetings:', error);
-      return 0;
-    }
-  }
 
   /**
    * Delete saved meetings older than specified hours

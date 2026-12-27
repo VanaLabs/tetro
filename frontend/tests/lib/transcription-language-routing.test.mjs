@@ -242,3 +242,19 @@ test('automatic detection switches away from a fixed Armenian model', async () =
   assert.equal(result.config.model, routing.DEFAULT_PARAKEET_MODEL);
   assert.equal(writes[1], 'auto');
 });
+
+test('Armenian keeps an explicitly selected Lapillus but never picks it by default', async () => {
+  const local = { provider: 'parakeet', model: 'stt-lapillus-v3-armenian' };
+  const options = {
+    languageCode: 'hy',
+    currentConfig: local,
+    listParakeetModels: async () => [local.model, routing.ARMENIAN_PARAKEET_MODEL].map(name => ({ name, status: 'Available' })),
+    listWhisperModels: async () => [],
+    saveTranscriptConfig: async () => {},
+    saveLanguage: async code => assert.equal(code, 'hy'),
+  };
+  assert.equal((await routing.applyTranscriptionLanguageSelection(options)).config.model, local.model);
+  for (const override of [{ useRecommendedArmenianModel: true }, { currentConfig: { provider: 'parakeet', model: routing.DEFAULT_PARAKEET_MODEL } }]) {
+    assert.equal((await routing.applyTranscriptionLanguageSelection({ ...options, ...override })).config.model, 'stt-fastconformer-armenian');
+  }
+});

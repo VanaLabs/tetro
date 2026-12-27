@@ -90,5 +90,5 @@ function markMoment(isRecording: boolean, seconds: number) {
   const label = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
   if (!addPendingMark(at)) return;
   void emit('tetro-moment-added', at).catch(() => {});
-  toast.success(`Marked ${label}`, { id: 'tetro-mark', duration: 1800, description: 'The summary will cover this moment.' });
+  toast.success(`Marked ${label}`, { id: 'tetro-mark', duration: 1800 });
 }
