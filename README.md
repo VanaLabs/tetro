@@ -8,10 +8,10 @@
 <p align="center"><strong>Tetro is a free, open-source app for Apple&nbsp;silicon Macs and Windows&nbsp;11.</strong><br>Record calls without a meeting bot. Tetro transcribes and summarizes them on your computer.<br>Once you download the models, both steps work offline. No account or subscription required.</p>
 
 <p align="center">
-  <strong>Download Tetro 9.2.3</strong> ·
-  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.3/Tetro_9.2.3_aarch64.dmg">Mac · Apple silicon</a> &nbsp; / &nbsp;
-  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.3/Tetro_9.2.3_x64-setup.exe">Windows 11 x64</a> &nbsp; / &nbsp;
-  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.3/Tetro_9.2.3_arm64-setup.exe">Windows 11 ARM64</a>
+  <strong>Download Tetro 9.2.4</strong> ·
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.4/Tetro_9.2.4_aarch64.dmg">Mac · Apple silicon</a> &nbsp; / &nbsp;
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.4/Tetro_9.2.4_x64-setup.exe">Windows 11 x64</a> &nbsp; / &nbsp;
+  <a href="https://github.com/VanaLabs/tetro/releases/download/v9.2.4/Tetro_9.2.4_arm64-setup.exe">Windows 11 ARM64</a>
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ Open **Settings → Models** to pick a transcription model and a summary model. 
 
 | Task | Available choices |
 | --- | --- |
-| Local transcription | **Parakeet** (English only or 25 languages), **Cohere Transcribe 2 Nano** (14 languages) and **FastConformer** (Armenian). **Whisper Tiny** comes with Tetro. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
+| Local transcription | **Parakeet** (English only or 25 languages) and **Cohere Transcribe 2 Nano** (14 languages). For Armenian, we recommend **NVIDIA FastConformer**. You can also download **Lapillus v3** as an experimental option. **Whisper Tiny** comes with Tetro. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
 | Local summaries | **Qwen 3.5** (2B or 4B) and **Gemma 3** (1B or 4B). Start with Qwen 3.5 2B. |
 | Optional connections | **Ollama** can run on your computer. You can also connect an OpenAI-compatible server, **OpenAI’s GPT models**, **Anthropic’s Claude**, **OpenRouter** or **Groq**. Remote services may charge for use. |
 
@@ -79,7 +79,7 @@ Tetro has no usage analytics. Model downloads contact the distributor. Update ch
 
 ## Install Tetro
 
-Choose **Apple silicon** for Mac, **x64** for Intel or AMD PCs, or **ARM64** for Windows on ARM. [Get the installers and SHA256SUMS](https://github.com/VanaLabs/tetro/releases/tag/v9.2.3). To update an existing installation, finish recording and open **About → Check for updates**.
+Choose **Apple silicon** for Mac, **x64** for Intel or AMD PCs, or **ARM64** for Windows on ARM. [Get the installers and SHA256SUMS](https://github.com/VanaLabs/tetro/releases/tag/v9.2.4). To update an existing installation, finish recording and open **About → Check for updates**.
 
 <details>
 <summary><strong>Mac · Apple silicon</strong> · Computer audio requires macOS 14.4 or later</summary>
