@@ -181,8 +181,8 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
 }
 
 /// Extract duration from audio file metadata without full decode
-/// Returns error if metadata is unavailable, triggering fallback to full decode
-pub(super) fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
+/// Streams without usable timing metadata are timed during import.
+pub(crate) fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
     use symphonia::core::formats::FormatOptions;
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
@@ -220,25 +220,18 @@ pub(super) fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| anyhow!("No audio track found in file"))?;
 
-    // Extract duration from metadata
-    let sample_rate = track
-        .codec_params
-        .sample_rate
-        .ok_or_else(|| anyhow!("Unknown sample rate"))?;
+    track_duration(&track.codec_params).ok_or_else(|| anyhow!("Unknown audio duration"))
+}
 
-    let n_frames = track
-        .codec_params
-        .n_frames
-        .ok_or_else(|| anyhow!("Frame count not available in metadata"))?;
-
-    let duration_seconds = n_frames as f64 / sample_rate as f64;
-
-    debug!(
-        "Extracted metadata: {}Hz, {} frames, {:.2}s",
-        sample_rate, n_frames, duration_seconds
-    );
-
-    Ok(duration_seconds)
+fn track_duration(params: &symphonia::core::codecs::CodecParameters) -> Option<f64> {
+    let ticks = params.n_frames.filter(|&n| n > 0 && n != u64::MAX)?;
+    // MP4 media timescales can differ from the number of PCM samples per second.
+    if let Some(base) = params.time_base.filter(|b| b.numer > 0 && b.denom > 0) {
+        let time = base.calc_time(ticks);
+        return Some(time.seconds as f64 + time.frac);
+    }
+    let rate = params.sample_rate.filter(|&rate| rate > 0)?;
+    Some(ticks as f64 / f64::from(rate))
 }
 
 /// Start import of an audio file
@@ -737,6 +730,21 @@ mod tests {
 
         // Reset
         IMPORT_CANCELLED.store(false, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn track_clock_takes_precedence_over_sample_rate() {
+        use symphonia::core::{codecs::CodecParameters, units::TimeBase};
+        let mut params = CodecParameters::new();
+        params.with_n_frames(125_500).with_sample_rate(48_000);
+        assert_eq!(track_duration(&params), Some(125_500.0 / 48_000.0));
+        params.with_time_base(TimeBase::new(1, 1_000));
+        assert_eq!(track_duration(&params), Some(125.5));
+        params.with_n_frames(0);
+        assert_eq!(track_duration(&params), None);
+        params.with_n_frames(1).with_sample_rate(0);
+        params.time_base = None;
+        assert_eq!(track_duration(&params), None);
     }
 
     #[test]

@@ -27,7 +27,7 @@ pub struct Meeting {
     pub id: String,
     pub title: String,
     pub created_at: String,
-    /// Length of the recording in seconds (end of the last transcript segment), when known.
+    /// Full recording length in seconds, including silence, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_seconds: Option<f64>,
 }
@@ -231,6 +231,17 @@ pub async fn api_get_meetings<R: Runtime>(
             Err(e.to_string())
         }
     }
+}
+
+/// Resolve only the requested meetings, without exposing file paths to the webview.
+#[tauri::command]
+pub async fn api_get_recording_durations(
+    state: tauri::State<'_, AppState>,
+    meeting_ids: Vec<String>,
+) -> Result<Vec<(String, f64)>, String> {
+    crate::database::repositories::recording_duration::lookup(state.db_manager.pool(), meeting_ids)
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]

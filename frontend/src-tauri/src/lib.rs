@@ -781,6 +781,7 @@ pub fn run() {
             anthropic::anthropic::get_anthropic_models,
             groq::groq::get_groq_models,
             api::api_get_meetings,
+            api::api_get_recording_durations,
             api::api_search_transcripts,
             api::api_get_model_config,
             api::api_save_model_config,

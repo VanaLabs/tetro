@@ -77,7 +77,7 @@ export default function PageContent({
   const autoGenerationStartedMeetingIdRef = useRef<string | null>(null);
 
   // Sidebar context
-  const { serverAddress } = useSidebar();
+  const { serverAddress, meetings } = useSidebar();
 
   // Get model config from ConfigContext
   const { modelConfig, setModelConfig, isModelConfigLoading } = useConfig();
@@ -140,6 +140,7 @@ export default function PageContent({
   });
 
   const copyOperations = useCopyOperations({
+    recordingSeconds: meetings.find(item => item.id === meeting.id)?.duration_seconds,
     meeting,
     transcripts: meetingData.transcripts,
     meetingTitle: meetingData.meetingTitle,

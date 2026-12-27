@@ -214,7 +214,7 @@ mod tests {
             .execute(&db).await.unwrap();
         let list = MeetingsRepository::get_meetings(&db).await.unwrap();
         assert_eq!(list.len(), 2);
-        assert_eq!(list.iter().find(|m| m.id == id).unwrap().duration_seconds, Some(201.5));
+        assert_eq!(list.iter().find(|m| m.id == id).unwrap().duration_seconds, None); // No accessible recording
         assert_eq!(list.iter().find(|m| m.id != id).unwrap().duration_seconds, None);
         let (page, count) = MeetingsRepository::get_meeting_transcripts_paginated(&db, &id, 3, 99).await.unwrap();
         assert_eq!(count, 203);

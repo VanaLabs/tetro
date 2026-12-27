@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
+import { loadMissingDurations } from '@/lib/recording-durations';
 import { useLibrarySearch, type TranscriptSearchResult } from '@/hooks/useLibrarySearch';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import type { SummaryProcessResponse } from '@/types';
@@ -134,17 +135,19 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     if (serverAddress) {
       const version = ++fetchVersion.current;
       try {
-        const meetings = await invoke('api_get_meetings') as Array<{ id: string, title: string }>;
-        const transformedMeetings = meetings.map((meeting: any) => ({
-          id: meeting.id,
-          title: meeting.title,
-          created_at: meeting.created_at,
-          duration_seconds: meeting.duration_seconds ?? undefined,
-        }));
-        if (version !== fetchVersion.current) return;
-        setMeetings(transformedMeetings);
+        const meetings = await invoke<CurrentMeeting[]>('api_get_meetings');
+        const current = () => version === fetchVersion.current;
+        if (!current()) return;
+        setMeetings(meetings);
         setLibraryError(null);
 
+        // Show the list immediately, then fill in uncached lengths without replacing edits.
+        const missing = meetings.filter(m => m.duration_seconds == null).map(m => m.id);
+        void loadMissingDurations(missing, current, durations => {
+          setMeetings(rows => rows.map(row => durations.has(row.id)
+            ? { ...row, duration_seconds: durations.get(row.id) }
+            : row));
+        });
       } catch (error) {
         console.error('Error fetching meetings:', error);
         if (version === fetchVersion.current) setLibraryError('Couldn’t refresh your meetings. Your saved recordings are still here.');

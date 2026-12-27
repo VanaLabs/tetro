@@ -182,6 +182,7 @@ mod tests {
         sqlx::query("INSERT INTO meeting_marks VALUES('mark','m',2.5,'')").execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!("../migrations/20260929180000_local_deletion_cleanup.sql")).execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!("../migrations/20261223010000_pending_recording_files.sql")).execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!("../migrations/20261228000000_recording_duration.sql")).execute(&pool).await.unwrap();
         pool
     }
     #[tokio::test]

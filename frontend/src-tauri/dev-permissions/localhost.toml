@@ -94,6 +94,7 @@ commands.allow = [
   "get_anthropic_models",
   "get_groq_models",
   "api_get_meetings",
+  "api_get_recording_durations",
   "api_search_transcripts",
   "api_get_model_config",
   "api_save_model_config",

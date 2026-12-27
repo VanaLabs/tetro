@@ -94,6 +94,7 @@ export default function TetroSidebar() {
     finally { setBusy(false); }
   };
   const visibleMeetings = query.trim() ? searchResults : meetings;
+  const searchDurations = query.trim() ? new Map(meetings.map(m => [m.id, m.duration_seconds])) : null;
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setActionsSlot(document.getElementById('tetro-meeting-actions')); }, []);
   // The sidebar can still hold the previous meeting while the new one loads.
@@ -144,7 +145,7 @@ export default function TetroSidebar() {
     {libraryError && <p role="alert" className="tetro-library-error">{libraryError} <button className="tetro-link" onClick={() => void refetchMeetings()}>Retry</button></p>}
     <nav ref={library} className="tetro-library" aria-label="Meetings">
       {visibleMeetings.map((meeting, index) => <Fragment key={meeting.id}>{!query.trim() && dayLabel(meeting, visibleMeetings[index - 1]) && <div className="tetro-day-label">{dayLabel(meeting, visibleMeetings[index - 1])}</div>}<div className={`tetro-meeting ${currentMeeting?.id === meeting.id && pathname === '/meeting-details' ? 'selected' : ''}`}>
-        <button className="tetro-meeting-open" onClick={() => { if (query.trim()) rememberSearch(query); router.push(`/meeting-details?id=${encodeURIComponent(meeting.id)}${query.trim() && 'source' in meeting && meeting.source !== 'title' ? `&q=${encodeURIComponent(query.trim())}` : ''}`); }}><span title={meeting.title}>{meeting.title}</span>{'created_at' in meeting && meeting.created_at ? <small className="tetro-meeting-meta">{meetingMeta(meeting as CurrentMeeting, !!query.trim())}</small> : null}{'source' in meeting && meeting.source && meeting.source !== 'title' && <small className="tetro-search-where">{meeting.source === 'notes' ? 'In summary' : `In transcript${typeof meeting.audio_time === 'number' ? ` at ${Math.floor(meeting.audio_time / 60).toString().padStart(2, '0')}:${Math.floor(meeting.audio_time % 60).toString().padStart(2, '0')}` : ''}`}</small>}{'matchContext' in meeting && meeting.matchContext && <small className="tetro-search-match"><Highlighted text={meeting.matchContext} query={query} /></small>}</button>
+        <button className="tetro-meeting-open" onClick={() => { if (query.trim()) rememberSearch(query); router.push(`/meeting-details?id=${encodeURIComponent(meeting.id)}${query.trim() && 'source' in meeting && meeting.source !== 'title' ? `&q=${encodeURIComponent(query.trim())}` : ''}`); }}><span title={meeting.title}>{meeting.title}</span>{'created_at' in meeting && meeting.created_at ? <small className="tetro-meeting-meta">{meetingMeta(meeting, searchDurations)}</small> : null}{'source' in meeting && meeting.source && meeting.source !== 'title' && <small className="tetro-search-where">{meeting.source === 'notes' ? 'In summary' : `In transcript${typeof meeting.audio_time === 'number' ? ` at ${Math.floor(meeting.audio_time / 60).toString().padStart(2, '0')}:${Math.floor(meeting.audio_time % 60).toString().padStart(2, '0')}` : ''}`}</small>}{'matchContext' in meeting && meeting.matchContext && <small className="tetro-search-match"><Highlighted text={meeting.matchContext} query={query} /></small>}</button>
         {currentMeeting?.id === meeting.id && <div ref={setPlaybackSlot} className="tetro-playback-slot" data-meeting-id={meeting.id} />}
         <div className="tetro-meeting-actions"><button title={`Rename ${meeting.title}`} aria-label={`Rename ${meeting.title}`} onClick={() => renameMeeting(meeting)}><Pencil /></button><button title={`Delete ${meeting.title}`} aria-label={`Delete ${meeting.title}`} onClick={() => confirmRemoval(meeting)}><Trash2 /></button></div>
       </div></Fragment>)}
@@ -200,10 +201,10 @@ function dayLabel(meeting: object, previous?: object) {
 }
 
 /** "14:05 · 42 min". Search results have no day headings, so they carry the day too. */
-function meetingMeta(meeting: CurrentMeeting, withDay: boolean) {
+function meetingMeta(meeting: CurrentMeeting, searchDurations: Map<string, number | undefined> | null) {
   const at = new Date(meeting.created_at as string);
-  const parts = [withDay ? `${dayName(at)}, ${at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })];
-  const d = meeting.duration_seconds;
+  const parts = [searchDurations ? `${dayName(at)}, ${at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })];
+  const d = searchDurations?.get(meeting.id) ?? meeting.duration_seconds;
   if (d && d > 0) parts.push(recordingDuration(d, '<1 min'));
   return parts.join(' · ');
 }

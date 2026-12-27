@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
 
+import { recordingDurations } from '@/lib/recording-durations';
 import { formatRecordingTime as clock, recordingDuration as minutes } from '@/lib/recording-time';
 
 /** Notes with one title and a readable date line (no internal ids). */
@@ -30,6 +31,7 @@ function getMarkdownExportFilename(title: string): string {
 }
 
 interface UseCopyOperationsProps {
+  recordingSeconds?: number;
   meeting: any;
   transcripts: Transcript[];
   meetingTitle: string;
@@ -38,6 +40,7 @@ interface UseCopyOperationsProps {
 }
 
 export function useCopyOperations({
+  recordingSeconds,
   meeting,
   transcripts,
   meetingTitle,
@@ -248,9 +251,9 @@ export function useCopyOperations({
     try {
       const notes = await getFullSummaryMarkdown(true);
       if (!notes.trim()) { toast.error('There’s no summary to export yet'); return; }
-      const all = await fetchAllTranscripts(meeting.id);
-      const duration = all.reduce((m, t) => Math.max(m, t.audio_end_time ?? 0), 0);
+      const duration = recordingSeconds ?? (await recordingDurations([meeting.id])).get(meeting.id);
       const marks = await invokeTauri<{ at_seconds: number }[]>('api_get_meeting_marks', { meetingId: meeting.id });
+      const all = includeTranscript || marks.length ? await fetchAllTranscripts(meeting.id) : [];
       const when = new Date(meeting.created_at);
       const parts = [
         ['---', `title: "${meetingTitle.replace(/"/g, '\\"')}"`, `date: ${when.toISOString()}`, ...(duration ? [`duration: ${minutes(duration)}`] : []), 'source: Tetro', '---'].join('\n'),
@@ -280,7 +283,7 @@ export function useCopyOperations({
     } finally {
       setIsExporting(false);
     }
-  }, [getFullSummaryMarkdown, fetchAllTranscripts, isExporting, meeting, meetingTitle]);
+  }, [getFullSummaryMarkdown, fetchAllTranscripts, isExporting, meeting, meetingTitle, recordingSeconds]);
 
   return {
     handleCopyTranscript,

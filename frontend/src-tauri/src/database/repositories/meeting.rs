@@ -9,8 +9,7 @@ pub struct MeetingsRepository;
 impl MeetingsRepository {
     pub async fn get_meetings(pool: &SqlitePool) -> Result<Vec<Meeting>, SqlxError> {
         let rows = sqlx::query_as::<_, (String, String, DateTimeUtc, Option<f64>)>(
-            "SELECT m.id, m.title, m.created_at,
-                    (SELECT MAX(t.audio_end_time) FROM transcripts t WHERE t.meeting_id = m.id)
+            "SELECT m.id, m.title, m.created_at, m.recording_duration_seconds
              FROM meetings m WHERE m.deleted_at IS NULL ORDER BY m.created_at DESC",
         )
         .fetch_all(pool)
