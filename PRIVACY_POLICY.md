@@ -8,7 +8,7 @@ until you permanently delete it.
 ## Local models
 
 Built-in speech and summary models process content on your device. The desktop
-app includes Whisper Tiny for transcription. Other models download only when
+app includes Telegram TinyASR for transcription. Other models download only when
 you choose them, which connects to the model distributor. Tetro does not need
 an account to use local models.
 

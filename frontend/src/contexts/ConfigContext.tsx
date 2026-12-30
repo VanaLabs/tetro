@@ -107,7 +107,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   // Transcript model configuration state
   const [transcriptModelConfig, setTranscriptModelConfig] = useState<TranscriptModelProps>({
     provider: 'parakeet',
-    model: 'stt-parakeet-multilingual',
+    model: 'stt-tinyasr',
     apiKey: null
   });
 
@@ -201,7 +201,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         if (config) {
           setTranscriptModelConfig({
             provider: config.provider || 'parakeet',
-            model: config.model || 'stt-parakeet-multilingual',
+            model: config.model || 'stt-tinyasr',
             apiKey: null
           });
         }

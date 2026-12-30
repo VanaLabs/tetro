@@ -6831,7 +6831,7 @@ dependencies = [
 
 [[package]]
 name = "tetro"
-version = "9.2.5"
+version = "9.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6851,6 +6851,7 @@ dependencies = [
  "ebur128",
  "env_logger",
  "esaxx-rs",
+ "flate2",
  "futures",
  "futures-channel",
  "futures-util",
@@ -6895,6 +6896,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "time",
+ "tinyasr",
  "tokio",
  "tokio-util",
  "tracing",
@@ -6989,6 +6991,10 @@ dependencies = [
  "num-conv",
  "time-core",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

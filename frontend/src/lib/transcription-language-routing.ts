@@ -20,14 +20,25 @@ const cohereLanguages = new Set([
   'auto', 'ar', 'de', 'el', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'vi', 'zh',
 ]);
 
-export function cohereLanguage(code: string) {
-  return cohereLanguages.has(code) ? code : 'auto';
+export const TINYASR_MODEL = 'stt-tinyasr';
+const tinyAsrLanguages = new Set(['auto', 'hy', 'en', 'ka', 'ru', 'uk']);
+
+function promptLanguages(id?: string) {
+  if (id === COHERE_MODEL) return cohereLanguages;
+  if (id === TINYASR_MODEL) return tinyAsrLanguages;
+}
+
+export function supportsLanguagePrompt(id?: string) {
+  return promptLanguages(id) !== undefined;
+}
+
+export function promptLanguage(id: string | undefined, code: string) {
+  return promptLanguages(id)?.has(code) ? code : 'auto';
 }
 
 export function batchLanguage(model: { provider: string; name: string } | undefined, code: string) {
   if (model?.provider === 'parakeet') {
-    if (model.name !== COHERE_MODEL) return null;
-    code = cohereLanguage(code);
+    code = promptLanguage(model.name, code);
   }
   return code === 'auto' ? null : code;
 }
@@ -119,7 +130,7 @@ export function languagesForTranscriptionProvider<T extends { code: string }>(
     return [...languages];
   }
 
-  const codes = model === COHERE_MODEL ? cohereLanguages : PARAKEET_VISIBLE_LANGUAGE_CODES;
+  const codes = promptLanguages(model) ?? PARAKEET_VISIBLE_LANGUAGE_CODES;
   return languages.filter(language => codes.has(language.code));
 }
 
@@ -136,8 +147,9 @@ export async function applyTranscriptionLanguageSelection({
   saveTranscriptConfig,
   saveLanguage,
 }: ApplyLanguageSelectionOptions): Promise<ApplyLanguageSelectionResult> {
-  if (currentConfig.provider === 'parakeet' && currentConfig.model === COHERE_MODEL) {
-    if (!cohereLanguages.has(languageCode)) throw new Error('Choose a different model for this language.');
+  const supported = promptLanguages(currentConfig.model);
+  if (currentConfig.provider === 'parakeet' && supported) {
+    if (!supported.has(languageCode)) throw new Error('Choose a different model for this language.');
     await saveLanguage(languageCode);
     return { status: 'applied', config: currentConfig };
   }

@@ -67,7 +67,7 @@ Open **Settings → Models** to pick a transcription model and a summary model. 
 
 | Task | Available choices |
 | --- | --- |
-| Local transcription | **Parakeet** (English only or 25 languages) and **Cohere Transcribe 2 Nano** (14 languages). For Armenian, we recommend **NVIDIA FastConformer**. You can also download **Lapillus v3** as an experimental option. **Whisper Tiny** comes with Tetro. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
+| Local transcription | **Parakeet** (English only or 25 languages) and **Cohere Transcribe 2 Nano** (14 languages). For Armenian, we recommend **NVIDIA FastConformer**. You can also download **Lapillus v3** as an experimental option. **Telegram TinyASR** comes with Tetro and supports Armenian, English, Georgian, Russian and Ukrainian. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
 | Local summaries | **Qwen 3.5** (2B or 4B) and **Gemma 3** (1B or 4B). Start with Qwen 3.5 2B. |
 | Optional connections | **Ollama** can run on your computer. You can also connect an OpenAI-compatible server, **OpenAI’s GPT models**, **Anthropic’s Claude**, **OpenRouter** or **Groq**. Remote services may charge for use. |
 
@@ -93,7 +93,7 @@ Tetro is ad-hoc signed without Apple notarization. If macOS cannot verify the de
 <details>
 <summary><strong>Windows 11</strong> · Intel, AMD and ARM</summary>
 
-Check **Settings → System → About → System type**. Run the matching setup file, then open Tetro and follow setup to download your models.
+Check **Settings → System → About → System type**. Run the matching setup file, then open Tetro and follow setup. TinyASR is included. You can download other models later in Settings.
 
 Tetro signs its updater packages separately. The Windows installers have no Authenticode publisher certificate, so Windows may show an unknown-publisher or SmartScreen notice. Use the official VanaLabs downloads, compare the checksum with SHA256SUMS and keep Windows security enabled.
 

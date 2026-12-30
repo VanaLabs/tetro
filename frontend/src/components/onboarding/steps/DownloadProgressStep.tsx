@@ -2,9 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { Check, Download, Loader2, Mic, NotebookPen } from 'lucide-react';
-import { ParakeetAPI, type ParakeetModelInfo } from '@/lib/parakeet';
-import { cancelModelActivation, requestModelActivation } from '@/lib/model-activation';
-import { DEFAULT_PARAKEET_MODEL } from '@/lib/transcription-language-routing';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import styles from './DownloadProgressStep.module.css';
@@ -18,9 +15,6 @@ import { getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 
 type DownloadStatus = 'idle' | 'downloading' | 'cancelling' | 'paused' | 'error';
 
-// Recommended speech model, offered next to the bundled Whisper Tiny.
-const RECOMMENDED_SPEECH_MODEL = DEFAULT_PARAKEET_MODEL;
-const RECOMMENDED_SPEECH_MB = 670;
 // Short names for the summary card; the recommended model is Qwen 3.5 2B.
 const SUMMARY_MODEL_NAMES: Record<string, string> = {
   'qwen3.5:2b': 'Qwen 3.5 2B',
@@ -33,8 +27,8 @@ const formatSize = (mb: number) => mb >= 1000 ? `${+(mb / 1024).toFixed(1)} GB` 
 export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
   const {
     goNext,
-    whisperReady,
-    setWhisperReady,
+    starterReady,
+    setStarterReady,
     summaryModelDownloaded,
     setSummaryModelDownloaded,
     selectedSummaryModel,
@@ -48,22 +42,6 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
   const [speechError, setSpeechError] = useState('');
   const [notesError, setNotesError] = useState('');
   const [finishing, setFinishing] = useState(false);
-  const [parakeetStatus, setParakeetStatus] = useState<DownloadStatus>('idle');
-  const [parakeetReady, setParakeetReady] = useState(false);
-  const [parakeetProgress, setParakeetProgress] = useState(0);
-  const [parakeetError, setParakeetError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    ParakeetAPI.getAvailableModels().then((models: ParakeetModelInfo[]) => {
-      if (!active) return;
-      const model = models.find(m => m.name === RECOMMENDED_SPEECH_MODEL);
-      if (model?.status === 'Available') setParakeetReady(true);
-      else if (model && typeof model.status === 'object' && 'Downloading' in model.status) setParakeetStatus('downloading');
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
-
   const refreshNotesStatus = useCallback(async () => {
     const info = await invoke<{ status: { type: string; downloaded_mb?: number } } | null>('builtin_ai_get_model_info', { modelName: selectedSummaryModel });
     if (info?.status.type === 'paused') {
@@ -84,35 +62,18 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
 
   useEffect(() => {
     const listeners = [
-      listen<{ modelName: string; progress: number; status?: string }>('parakeet-model-download-progress', (event) => {
-        if (event.payload.modelName !== RECOMMENDED_SPEECH_MODEL) return;
-        if (event.payload.status === 'cancelled') { setParakeetStatus('idle'); return; }
-        setParakeetStatus('downloading');
-        setParakeetProgress(event.payload.progress);
-      }),
-      listen<{ modelName: string }>('parakeet-model-download-complete', (event) => {
-        if (event.payload.modelName !== RECOMMENDED_SPEECH_MODEL) return;
-        setParakeetStatus('idle');
-        setParakeetProgress(100);
-        setParakeetReady(true);
-      }),
-      listen<{ modelName: string; error: string }>('parakeet-model-download-error', (event) => {
-        if (event.payload.modelName !== RECOMMENDED_SPEECH_MODEL) return;
-        setParakeetStatus('error');
-        setParakeetError(event.payload.error);
-      }),
-      listen<{ modelName: string; progress: number }>('model-download-progress', (event) => {
+      listen<{ modelName: string; progress: number }>('parakeet-model-download-progress', (event) => {
         if (event.payload.modelName !== STARTER_TRANSCRIPTION_MODEL) return;
         setSpeechStatus('downloading');
         setSpeechProgress(event.payload.progress);
       }),
-      listen<{ modelName: string }>('model-download-complete', (event) => {
+      listen<{ modelName: string }>('parakeet-model-download-complete', (event) => {
         if (event.payload.modelName !== STARTER_TRANSCRIPTION_MODEL) return;
         setSpeechStatus('idle');
         setSpeechProgress(100);
-        setWhisperReady(true);
+        setStarterReady(true);
       }),
-      listen<{ modelName: string; error: string }>('model-download-error', (event) => {
+      listen<{ modelName: string; error: string }>('parakeet-model-download-error', (event) => {
         if (event.payload.modelName !== STARTER_TRANSCRIPTION_MODEL) return;
         setSpeechStatus('error');
         setSpeechError(event.payload.error);
@@ -134,45 +95,23 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
       }),
     ];
     return () => { listeners.forEach((listener) => { void listener.then((unlisten) => unlisten()); }); };
-  }, [selectedSummaryModel, setSummaryModelDownloaded, setWhisperReady, refreshNotesStatus]);
+  }, [selectedSummaryModel, setSummaryModelDownloaded, setStarterReady, refreshNotesStatus]);
 
   const downloadSpeech = async () => {
     setSpeechStatus('downloading');
     setSpeechProgress(0);
     setSpeechError('');
     try {
-      await invoke('whisper_init');
-      await invoke('whisper_download_model', { modelName: STARTER_TRANSCRIPTION_MODEL });
+      await invoke('parakeet_init');
+      await invoke('parakeet_download_model', { modelName: STARTER_TRANSCRIPTION_MODEL });
       const ready = await isStarterTranscriptionReady();
-      setWhisperReady(ready);
+      setStarterReady(ready);
       if (!ready) throw new Error('The downloaded model could not be verified.');
       setSpeechStatus('idle');
     } catch (error) {
       setSpeechStatus('error');
       setSpeechError(String(error));
     }
-  };
-
-  const downloadParakeet = async () => {
-    setParakeetStatus('downloading');
-    setParakeetProgress(0);
-    setParakeetError('');
-    // Switch transcription to it as soon as it finishes, like "Download and use" in Settings.
-    requestModelActivation('parakeet', RECOMMENDED_SPEECH_MODEL, true);
-    try {
-      await ParakeetAPI.init();
-      await ParakeetAPI.downloadModel(RECOMMENDED_SPEECH_MODEL);
-    } catch (error) {
-      cancelModelActivation('parakeet', RECOMMENDED_SPEECH_MODEL);
-      if (String(error).toLowerCase().includes('cancel')) { setParakeetStatus('idle'); return; }
-      setParakeetStatus('error');
-      setParakeetError(String(error));
-    }
-  };
-
-  const downloadRecommended = () => {
-    if (!parakeetReady && parakeetStatus !== 'downloading') void downloadParakeet();
-    if (!summaryModelDownloaded && notesStatus !== 'downloading' && notesStatus !== 'cancelling') void downloadNotes();
   };
 
   const downloadNotes = async () => {
@@ -220,9 +159,9 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
   const handleContinue = async () => {
     setFinishing(true);
     try {
-      // The starter is required by completeOnboarding. The recommended pair is optional.
+      // The starter is required by completeOnboarding. Summaries are optional.
       const ready = await isStarterTranscriptionReady();
-      setWhisperReady(ready);
+      setStarterReady(ready);
       if (!ready) return;
       if (isMac) {
         goNext();
@@ -238,29 +177,22 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
   };
 
   const notesBusy = notesStatus === 'downloading' || notesStatus === 'cancelling';
-  const parakeetBusy = parakeetStatus === 'downloading';
   const summaryMb = getSummaryModelSizeMb(selectedSummaryModel) || 1221;
   const summaryModelName = SUMMARY_MODEL_NAMES[selectedSummaryModel] ?? selectedSummaryModel;
-  const remainingMb = (parakeetReady || parakeetBusy ? 0 : RECOMMENDED_SPEECH_MB) + (summaryModelDownloaded || notesBusy ? 0 : summaryMb);
-  const allReady = whisperReady && parakeetReady && summaryModelDownloaded;
-  const downloading = parakeetBusy || notesBusy;
 
   return (
     <OnboardingContainer
-      title="Choose your models"
-      description={whisperReady ? "Whisper Tiny is ready to use. Add more models now or later in Settings." : "Download Whisper Tiny to finish setup. The other models are optional."}
+      title="Start with TinyASR"
+      description={starterReady ? "Start recording with the built-in model. You can switch to another model later in Settings → Models." : "Restore TinyASR to finish setup. You can change models later in Settings."}
       step={2}
       totalSteps={isMac ? 3 : 2}
       navigationDisabled={finishing}
       footer={<>
-        {downloading && <p role="status">Downloads continue in the background.</p>}
-        <Button onClick={handleContinue} disabled={finishing || !whisperReady} className={remainingMb ? 'tetro-key' : 'tetro-key tetro-key-amber'}>
+        {notesBusy && <p role="status">Downloads continue in the background.</p>}
+        <Button onClick={handleContinue} disabled={finishing || !starterReady} className="tetro-key tetro-key-amber">
           {finishing && <Loader2 className="animate-spin" aria-hidden="true" />}
-          {allReady || downloading ? (isMac ? 'Continue' : 'Finish setup') : 'Continue without downloads'}
+          {isMac ? 'Continue' : 'Finish setup'}
         </Button>
-        {remainingMb > 0 && <Button onClick={downloadRecommended} disabled={finishing} className={whisperReady ? 'tetro-key tetro-key-amber' : 'tetro-key'}>
-          <Download aria-hidden="true" />Download recommended ({formatSize(remainingMb)})
-        </Button>}
       </>}
     >
       <div className={styles.models}>
@@ -268,37 +200,23 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
           <h2><Mic aria-hidden="true" />Transcription</h2>
           <div className={styles.model}>
             <div>
-              <strong>Whisper Tiny</strong> <span className={styles.meta}>{whisperReady ? 'Built in · ' : ''}74 MB</span>
-              <small>Fast transcription with basic accuracy.</small>
+              <strong>Telegram TinyASR</strong> <span className={styles.meta}>{starterReady ? 'Built in · ' : ''}76 MB</span>
+              <small>Transcribes Armenian, English, Georgian, Russian and Ukrainian on your device.</small>
             </div>
-            {whisperReady ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
-              : <Button size="sm" className="tetro-key tetro-key-amber" aria-label="Download Whisper Tiny" onClick={downloadSpeech} disabled={speechStatus === 'downloading'}>
+            {starterReady ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
+              : <Button size="sm" className="tetro-key tetro-key-amber" aria-label="Download Telegram TinyASR" onClick={downloadSpeech} disabled={speechStatus === 'downloading'}>
                 {speechStatus === 'downloading' ? <Loader2 className="animate-spin" /> : <Download aria-hidden="true" />}
                 {speechStatus === 'downloading' ? 'Downloading' : 'Download'}
               </Button>}
           </div>
-          {speechStatus === 'downloading' && <progress max={100} value={speechProgress} aria-label="Whisper Tiny download" />}
+          {speechStatus === 'downloading' && <progress max={100} value={speechProgress} aria-label="Telegram TinyASR download" />}
           {speechError && <p role="alert">{speechError}</p>}
-
-          <div className={styles.model}>
-            <div>
-              <strong>Parakeet</strong> <span className={styles.badge}>Recommended</span> <span className={styles.meta}>{formatSize(RECOMMENDED_SPEECH_MB)}</span>
-              <small>More accurate live transcripts in 25 languages, including English and Russian.</small>
-            </div>
-            {parakeetReady ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
-              : <Button size="sm" className="tetro-key" aria-label="Download Parakeet" onClick={() => void downloadParakeet()} disabled={parakeetBusy}>
-                {parakeetBusy ? <Loader2 className="animate-spin" /> : <Download aria-hidden="true" />}
-                {parakeetBusy ? `${Math.round(parakeetProgress)}%` : 'Download'}
-              </Button>}
-          </div>
-          {parakeetBusy && <progress max={100} value={parakeetProgress} aria-label="Parakeet download" />}
-          {parakeetError && <p role="alert">{parakeetError}</p>}
         </section>
         <section>
           <h2><NotebookPen aria-hidden="true" />Summaries and action items</h2>
           <div className={styles.model}>
             <div>
-              <strong>{summaryModelName}</strong> <span className={styles.meta}>{formatSize(summaryMb)}</span>
+              <strong>{summaryModelName}</strong> <span className={styles.badge}>Recommended</span> <span className={styles.meta}>{formatSize(summaryMb)}</span>
               <small>Write summaries on your device in multiple languages.</small>
             </div>
             {summaryModelDownloaded ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>

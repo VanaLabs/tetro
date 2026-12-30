@@ -3,7 +3,7 @@ import { afterEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 const goNext = mock(() => {});
-let whisperReady = false;
+let starterReady = false;
 let verified = true;
 const downloads: Array<{ command: string; modelName: string; selectWhenReady?: boolean }> = [];
 mock.module('@tauri-apps/api/core', () => ({
@@ -19,12 +19,12 @@ mock.module('../../src/components/onboarding/OnboardingContainer', () => ({
   OnboardingContainer: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div>,
 }));
 mock.module('../../src/contexts/OnboardingContext', () => ({
-  STARTER_TRANSCRIPTION_MODEL: 'tiny',
+  STARTER_TRANSCRIPTION_MODEL: 'stt-tinyasr',
   isStarterTranscriptionReady: async () => verified,
   useOnboarding: () => ({
     goNext,
-    whisperReady,
-    setWhisperReady: (ready: boolean) => { whisperReady = ready; },
+    starterReady,
+    setStarterReady: (ready: boolean) => { starterReady = ready; },
     summaryModelDownloaded: false,
     setSummaryModelDownloaded: () => {},
     selectedSummaryModel: 'qwen3.5:2b',
@@ -42,7 +42,7 @@ afterEach(async () => {
   await act(async () => view?.unmount());
   downloads.length = 0;
   goNext.mockClear();
-  whisperReady = false;
+  starterReady = false;
   verified = true;
 });
 
@@ -53,20 +53,19 @@ test('opening setup never downloads models; each explicit button chooses only th
   await act(async () => button('Download for summaries').props.onClick());
   expect(downloads).toEqual([{ command: 'builtin_ai_download_model', modelName: 'qwen3.5:2b', selectWhenReady: true }]);
 
-  await act(async () => button('Download Whisper Tiny').props.onClick());
+  await act(async () => button('Download Telegram TinyASR').props.onClick());
   expect(downloads).toEqual([
     { command: 'builtin_ai_download_model', modelName: 'qwen3.5:2b', selectWhenReady: true },
-    { command: 'whisper_download_model', modelName: 'tiny', selectWhenReady: undefined },
+    { command: 'parakeet_download_model', modelName: 'stt-tinyasr', selectWhenReady: undefined },
   ]);
 
-  await act(async () => button('Download Parakeet').props.onClick());
-  expect(downloads.at(-1)).toEqual({ command: 'parakeet_download_model', modelName: 'stt-parakeet-multilingual', selectWhenReady: undefined });
+  expect(button('Download Parakeet')).toBeUndefined();
 });
 
 test('setup can continue with just the bundled starter and no optional downloads', async () => {
-  whisperReady = true;
+  starterReady = true;
   await act(async () => { view = create(<DownloadProgressStep isMac />); });
-  const proceed = button('Continue without downloads');
+  const proceed = button('Continue');
   expect(proceed.props.disabled).toBe(false);
   await act(async () => proceed.props.onClick());
   expect(goNext).toHaveBeenCalledTimes(1);
@@ -74,12 +73,12 @@ test('setup can continue with just the bundled starter and no optional downloads
 });
 
 test('a missing starter keeps the user on the step that can restore it', async () => {
-  whisperReady = true;
+  starterReady = true;
   verified = false;
   await act(async () => { view = create(<DownloadProgressStep isMac />); });
-  await act(async () => button('Continue without downloads').props.onClick());
+  await act(async () => button('Continue').props.onClick());
   expect(goNext).not.toHaveBeenCalled();
-  expect(button('Continue without downloads').props.disabled).toBe(true);
-  expect(button('Download Whisper Tiny').props.disabled).toBe(false);
+  expect(button('Continue').props.disabled).toBe(true);
+  expect(button('Download Telegram TinyASR').props.disabled).toBe(false);
   expect(downloads).toEqual([]);
 });

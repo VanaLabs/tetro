@@ -27,31 +27,9 @@ pub fn set_models_directory<R: Runtime>(app: &AppHandle<R>) {
     }
 
     log::info!("Models directory set to: {}", models_dir.display());
-    install_bundled_models(app, &models_dir);
 
     let mut guard = MODELS_DIR.lock().unwrap();
     *guard = Some(models_dir);
-}
-
-/// Tetro ships Whisper Tiny so transcription works right after install. If it isn't in
-/// the models folder (first launch, or the person removed it), copy the bundled one in.
-fn install_bundled_models<R: Runtime>(app: &AppHandle<R>, models_dir: &PathBuf) {
-    const BUNDLED: &str = "ggml-tiny.bin";
-    let target = models_dir.join(BUNDLED);
-    if target.exists() || crate::app_profile::data_dir().map(|d| d.join(".tiny-removed").exists()).unwrap_or(false) {
-        return;
-    }
-    let mut candidates = Vec::new();
-    if let Ok(dir) = app.path().resource_dir() { candidates.push(dir.join("resources/models").join(BUNDLED)); }
-    // Development builds run unbundled; use the copy in the source tree.
-    if cfg!(debug_assertions) { candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/models").join(BUNDLED)); }
-    if let Some(source) = candidates.into_iter().find(|p| p.is_file()) {
-        let partial = target.with_extension("bin.part");
-        match std::fs::copy(&source, &partial).and_then(|_| std::fs::rename(&partial, &target)) {
-            Ok(_) => log::info!("Installed bundled Whisper Tiny from {}", source.display()),
-            Err(e) => { let _ = std::fs::remove_file(&partial); log::warn!("Could not install bundled Whisper Tiny: {}", e); }
-        }
-    }
 }
 
 /// Get the configured models directory
@@ -541,10 +519,6 @@ pub async fn whisper_delete_corrupted_model(model_name: String) -> Result<String
             .delete_model(&model_name)
             .await
             .map_err(|e| format!("Failed to delete model: {}", e));
-        // Respect the choice: don't reinstall the bundled Tiny on the next launch.
-        if result.is_ok() && model_name == "tiny" {
-            if let Some(dir) = crate::app_profile::data_dir() { let _ = std::fs::write(dir.join(".tiny-removed"), b""); }
-        }
         result
     } else {
         Err("Whisper engine not initialized".to_string())

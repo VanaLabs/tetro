@@ -13,6 +13,7 @@ import { WhisperAPI } from '@/lib/whisper';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import {
   COHERE_MODEL,
+  TINYASR_MODEL,
   applyTranscriptionLanguageSelection,
   ARMENIAN_PARAKEET_MODEL,
   ARMENIAN_PARAKEET_SIZE_MB,
@@ -206,6 +207,9 @@ export function LanguageSelection({
             <div className="rounded border border-yellow-200 bg-yellow-50 p-2 text-yellow-800 dark:border-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-100">
               <p>Auto-detect can guess wrong. Pick the language when you know it.</p>
             </div>
+          )}
+          {transcriptModelConfig.model === TINYASR_MODEL && (
+            <p>TinyASR detects Armenian, English, Georgian, Russian and Ukrainian. Choose a language for short recordings.</p>
           )}
           {transcriptModelConfig.model === COHERE_MODEL && (
             <p>Cohere supports 14 spoken languages. Choose another model for other languages or English translation.</p>

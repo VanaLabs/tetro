@@ -39,7 +39,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { useImportAudio, ImportResult } from '@/hooks/useImportAudio';
 import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
-import { isArmenianParakeetModel, batchLanguage, COHERE_MODEL, cohereLanguage, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
+import { isArmenianParakeetModel, batchLanguage, supportsLanguagePrompt, promptLanguage, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 
@@ -173,9 +173,9 @@ export function ImportAudioDialog({
     const name = selectedModelKey.slice(colonIndex + 1);
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
-  const isCohere = selectedModel?.name === COHERE_MODEL;
-  const automaticOnly = selectedModel?.provider === 'parakeet' && !isCohere;
-  const languages = isCohere ? languagesForTranscriptionProvider(LANGUAGES, 'parakeet', COHERE_MODEL) : LANGUAGES;
+  const acceptsPrompt = supportsLanguagePrompt(selectedModel?.name);
+  const automaticOnly = selectedModel?.provider === 'parakeet' && !acceptsPrompt;
+  const languages = acceptsPrompt ? languagesForTranscriptionProvider(LANGUAGES, 'parakeet', selectedModel?.name) : LANGUAGES;
 
   const handleSelectFile = async () => {
     const info = await selectFile();
@@ -347,7 +347,7 @@ export function ImportAudioDialog({
                             <Globe className="h-4 w-4 text-muted-foreground" />
                             <span className="text-sm font-medium">Spoken language</span>
                           </div>
-                          <LanguageChooser options={languages.map(l => ({ code: l.code, label: l.name }))} value={isCohere ? cohereLanguage(selectedLang) : selectedLang} onChange={setSelectedLang} />
+                          <LanguageChooser options={languages.map(l => ({ code: l.code, label: l.name }))} value={acceptsPrompt ? promptLanguage(selectedModel?.name, selectedLang) : selectedLang} onChange={setSelectedLang} />
                         </div>
                       ) : (
                         <div className="space-y-2">

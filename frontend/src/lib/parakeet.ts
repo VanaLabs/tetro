@@ -12,7 +12,7 @@ export interface ParakeetModelInfo {
   quantization: QuantizationType;
 }
 
-export type QuantizationType = 'FP32' | 'Int8';
+export type QuantizationType = 'FP32' | 'Int8' | 'Int4';
 export type ModelAccuracy = 'High' | 'Good' | 'Decent';
 export type ProcessingSpeed = 'Slow' | 'Medium' | 'Fast' | 'Very Fast' | 'Ultra Fast';
 
@@ -83,6 +83,12 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
     languages: 'Armenian',
     tier: 'balanced'
   },
+  'stt-tinyasr': {
+    friendlyName: parakeetDisplayName('stt-tinyasr'),
+    tagline: 'Armenian, English, Georgian, Russian and Ukrainian.',
+    languages: '5 languages',
+    tier: 'balanced'
+  },
   'stt-cohere-nano-multilingual': {
     friendlyName: parakeetDisplayName('stt-cohere-nano-multilingual'),
     tagline: 'Real time. English, Chinese, Japanese and 11 more languages.',
@@ -91,8 +97,7 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
   }
 };
 
-// Real-time speech models (matching the Rust catalog). IDs match the Vana Labs Hugging Face repos:
-// huggingface.co/Vana-Labs/<id>
+// The native catalog controls model availability, including Dev-only models.
 export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> = {
   'stt-parakeet-multilingual': {
     description: 'Real time on M4 Max, optimized for speed',
@@ -119,6 +124,11 @@ export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> 
     description: 'Lapillus v3 for Armenian (experimental)',
     size_mb: 138,
     quantization: 'Int8'
+  },
+  'stt-tinyasr': {
+    description: 'Telegram TinyASR',
+    size_mb: 76,
+    quantization: 'Int4'
   },
   'stt-cohere-nano-multilingual': {
     description: 'Cohere Transcribe 2 Nano',

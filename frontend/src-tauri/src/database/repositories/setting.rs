@@ -143,13 +143,8 @@ impl SettingsRepository {
     /// Finish setup without overwriting a download that selected a model first.
     pub async fn initialize_onboarding_transcript_config(
         pool: &SqlitePool,
-        parakeet_ready: bool,
     ) -> Result<(), sqlx::Error> {
-        let (provider, model) = if parakeet_ready {
-            ("parakeet", "stt-parakeet-multilingual")
-        } else {
-            ("localWhisper", "tiny")
-        };
+        let (provider, model) = ("parakeet", crate::config::DEFAULT_PARAKEET_MODEL);
         sqlx::query(
             r#"
             INSERT INTO transcript_settings (id, provider, model)
@@ -158,7 +153,6 @@ impl SettingsRepository {
                 provider = excluded.provider,
                 model = excluded.model
             WHERE transcript_settings.model = ''
-               OR (transcript_settings.provider = 'localWhisper' AND transcript_settings.model = 'tiny')
             "#,
         )
         .bind(provider)
@@ -299,13 +293,13 @@ mod onboarding_model_tests {
     }
 
     #[tokio::test]
-    async fn onboarding_uses_downloaded_parakeet_instead_of_bundled_tiny() {
+    async fn onboarding_defaults_to_tinyasr_and_preserves_whisper() {
         let pool = transcript_pool().await;
-        SettingsRepository::initialize_onboarding_transcript_config(&pool, false).await.unwrap();
+        SettingsRepository::initialize_onboarding_transcript_config(&pool).await.unwrap();
+        assert_eq!(selected_transcriber(&pool).await, ("parakeet".into(), "stt-tinyasr".into()));
+        SettingsRepository::save_transcript_config(&pool, "localWhisper", "tiny").await.unwrap();
+        SettingsRepository::initialize_onboarding_transcript_config(&pool).await.unwrap();
         assert_eq!(selected_transcriber(&pool).await, ("localWhisper".into(), "tiny".into()));
-        // A resumed setup discovers the recommended model downloaded previously.
-        SettingsRepository::initialize_onboarding_transcript_config(&pool, true).await.unwrap();
-        assert_eq!(selected_transcriber(&pool).await, ("parakeet".into(), "stt-parakeet-multilingual".into()));
     }
 
     #[tokio::test]
@@ -313,7 +307,7 @@ mod onboarding_model_tests {
         let pool = transcript_pool().await;
         SettingsRepository::save_transcript_config(&pool, "parakeet", "stt-parakeet-multilingual").await.unwrap();
         // Stale readiness snapshot: the download bridge saved Parakeet meanwhile.
-        SettingsRepository::initialize_onboarding_transcript_config(&pool, false).await.unwrap();
+        SettingsRepository::initialize_onboarding_transcript_config(&pool).await.unwrap();
         assert_eq!(selected_transcriber(&pool).await, ("parakeet".into(), "stt-parakeet-multilingual".into()));
     }
 
@@ -321,7 +315,7 @@ mod onboarding_model_tests {
     async fn onboarding_preserves_an_explicit_nondefault_transcriber() {
         let pool = transcript_pool().await;
         SettingsRepository::save_transcript_config(&pool, "parakeet", "stt-fastconformer-armenian").await.unwrap();
-        SettingsRepository::initialize_onboarding_transcript_config(&pool, true).await.unwrap();
+        SettingsRepository::initialize_onboarding_transcript_config(&pool).await.unwrap();
         assert_eq!(selected_transcriber(&pool).await, ("parakeet".into(), "stt-fastconformer-armenian".into()));
     }
 

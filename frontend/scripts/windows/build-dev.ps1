@@ -29,6 +29,9 @@ New-Item -ItemType Directory -Path $recordDir -Force | Out-Null
 $tinySpec = ([IO.File]::ReadAllText((Join-Path $root 'frontend\src-tauri\model-fingerprints.json')) | ConvertFrom-Json).'stt-whisper/ggml-tiny.bin'
 $tiny = Join-Path $root 'frontend\src-tauri\resources\models\ggml-tiny.bin'
 if ($Stage -in @('all','ffmpeg')) {
+  node frontend/scripts/prepare-tinyasr.mjs
+  if ($LASTEXITCODE) { throw 'Could not prepare TinyASR' }
+  # Whisper remains a regression fixture for its separate CPU decoder.
   if ($tinySpec.source -notmatch '^https://huggingface\.co/Vana-Labs/stt-whisper/resolve/[0-9a-f]{40}/ggml-tiny\.bin$') { throw 'Bundled Tiny must use the pinned Vana Labs source' }
   New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($tiny)) -Force | Out-Null
   if ((Test-Path $tiny) -and ((Get-Item $tiny).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Bundled Tiny cannot be a reparse point' }
@@ -224,7 +227,14 @@ console.log('App, sidecars and ONNX DLLs all match $Target.');
     MicrosoftRuntime=$runtimeRecords
     ExcludedMicrosoftRuntime=$excludedRuntime
     CompilerExecutableSHA256=$mainRecord.CompilerSHA256
-    BundledModels=@([ordered]@{Name='ggml-tiny.bin';ResourcePath='resources/models/ggml-tiny.bin';Size=$tinySpec.size;SHA256=$tinySpec.sha256})
+    BundledModels=@(
+      $models = Get-Content (Join-Path $root 'frontend/src-tauri/model-fingerprints.json') -Raw | ConvertFrom-Json
+      foreach ($item in $models.PSObject.Properties) {
+        if ($item.Name -like 'stt-tinyasr/*') {
+          [ordered]@{Name=($item.Name -split '/')[-1];ResourcePath="resources/models/$($item.Name)";Size=$item.Value.size;SHA256=$item.Value.sha256}
+        }
+      }
+    )
     BuildHost=[Environment]::OSVersion.VersionString; Rust=((& rustc --version) -join ''); Node=((& node --version) -join '')
     GitHubRun=$env:GITHUB_RUN_ID; GitHubAttempt=$env:GITHUB_RUN_ATTEMPT
     Payloads=@([ordered]@{Name=$mainRecord.Name;Size=$mainRecord.Size;SHA256=$mainRecord.SHA256}) + @($payloads | ForEach-Object {[ordered]@{Name=[IO.Path]::GetFileName($_);Size=(Get-Item $_).Length;SHA256=(Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant()}})

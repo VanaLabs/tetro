@@ -9,7 +9,7 @@ pub const DEFAULT_WHISPER_MODEL: &str = "large-v3-turbo";
 
 /// Default Parakeet model for transcription when no preference is configured.
 /// This is the quantized version optimized for speed.
-pub const DEFAULT_PARAKEET_MODEL: &str = "stt-parakeet-multilingual";
+pub const DEFAULT_PARAKEET_MODEL: &str = "stt-tinyasr";
 
 /// Whisper model catalog with metadata for all supported models.
 /// Used by both WhisperEngine::discover_models() and discover_models_standalone().

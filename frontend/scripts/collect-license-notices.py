@@ -45,7 +45,37 @@ for folder in (ROOT/'vendor').glob('*'):
 result=('Tetro — Open-source notices\n\n'
         'Project code: MIT. The Tetro name, wordmark, logos, app icons and identity artwork\n'
         'are reserved to Vana Labs. See BRAND.md in the source repository.\n\n'
-        '''Optional Armenian transcription model — Lapillus v3
+        '''Bundled transcription — Telegram TinyASR
+
+Telegram TinyASR, TinyLID and the upstream Rust decoder use Apache License 2.0.
+Vana Labs modified the decoder for Armenian punctuation, number verification and ARM indexing.
+Models https://huggingface.co/TelegramMessenger/TinyASR
+Source https://github.com/dkaraush/tinyasr
+Changes https://huggingface.co/Vana-Labs/stt-tinyasr-armenian-decoder
+Silero VAD https://github.com/snakers4/silero-vad
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Optional Armenian transcription model — Lapillus v3
 
 Davit Ghazaryan created Lapillus v3 from Lapillus v1, based on NVIDIA Armenian FastConformer.
 Vana Labs exported the RNN-T model to ONNX and applied dynamic INT8 quantization.

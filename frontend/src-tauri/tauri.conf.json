@@ -1,13 +1,13 @@
 {
     "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
     "productName": "Tetro",
-    "version": "9.2.5",
+    "version": "9.3.0",
     "identifier": "am.vanalabs.tetro",
     "build": {
         "frontendDist": "../out",
         "devUrl": "http://localhost:3118",
         "beforeDevCommand": "pnpm dev",
-        "beforeBuildCommand": "pnpm build"
+        "beforeBuildCommand": "node scripts/prepare-tinyasr.mjs && pnpm build"
     },
     "app": {
         "windows": [
@@ -82,7 +82,7 @@
         ],
         "resources": [
             "templates/*.json",
-            "resources/models/ggml-tiny.bin"
+            "resources/models/stt-tinyasr/*.gz"
         ],
         "externalBin": [
             "binaries/llama-helper",

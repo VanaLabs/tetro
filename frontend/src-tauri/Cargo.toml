@@ -1,6 +1,6 @@
 [package]
 name = "tetro"
-version = "9.2.5"
+version = "9.3.0"
 description = "Tetro desktop meeting recorder, transcription and notes"
 authors = ["Sujith S", "Vana Labs"]
 license = "MIT"
@@ -68,6 +68,8 @@ sha2 = "0.10"
 
 
 [dependencies]
+tinyasr = { path = "../../vendor/tinyasr" }
+flate2 = "1"
 sha2 = "0.10"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }

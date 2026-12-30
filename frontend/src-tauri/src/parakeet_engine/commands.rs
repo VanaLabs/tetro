@@ -1,4 +1,4 @@
-use crate::parakeet_engine::parakeet_engine::{is_download_cancelled, CancelDownloadOutcome, LAPILLUS_ID};
+use crate::parakeet_engine::parakeet_engine::{is_download_cancelled, CancelDownloadOutcome, requires_explicit_selection};
 use crate::parakeet_engine::{DownloadProgress, ModelInfo, ParakeetEngine};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -26,6 +26,11 @@ pub fn set_models_directory<R: Runtime>(app: &AppHandle<R>) {
         }
     }
 
+    if let Ok(resources) = app.path().resource_dir() {
+        if let Err(error) = super::parakeet_engine::install_starter(&resources, &models_dir) {
+            log::warn!("Could not install bundled TinyASR: {error}");
+        }
+    }
     log::info!("Parakeet models directory set to: {}", models_dir.display());
 
     let mut guard = MODELS_DIR.lock().unwrap();
@@ -198,7 +203,7 @@ pub async fn parakeet_validate_model_ready() -> Result<String, String> {
 
         let available_models: Vec<_> = models
             .iter()
-            .filter(|model| model.name != LAPILLUS_ID)
+            .filter(|model| !requires_explicit_selection(&model.name))
             .filter(|model| matches!(model.status, crate::parakeet_engine::ModelStatus::Available))
             .collect();
 
@@ -277,7 +282,7 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
 
         if engine.is_model_loaded().await {
             if let Some(current) = engine.get_current_model().await {
-                if model_to_load.as_ref().map_or(current != LAPILLUS_ID, |configured| configured == &current) {
+                if model_to_load.as_ref().map_or(!requires_explicit_selection(&current), |configured| configured == &current) {
                     return Ok(current);
                 }
             }
@@ -292,7 +297,7 @@ pub async fn parakeet_validate_model_ready_with_config<R: tauri::Runtime>(
         let available_models: Vec<_> = models
             .iter()
             // Experimental models require explicit selection, including during fallback.
-            .filter(|model| model.name != LAPILLUS_ID || model_to_load.as_deref() == Some(LAPILLUS_ID))
+            .filter(|model| !requires_explicit_selection(&model.name) || model_to_load.as_deref() == Some(&model.name))
             .filter(|model| matches!(model.status, crate::parakeet_engine::ModelStatus::Available))
             .collect();
 
@@ -527,10 +532,14 @@ pub async fn parakeet_delete_corrupted_model(model_name: String) -> Result<Strin
     };
 
     if let Some(engine) = engine {
-        engine
-            .delete_model(&model_name)
-            .await
-            .map_err(|e| format!("Failed to delete Parakeet model: {}", e))
+        let result = engine.delete_model(&model_name).await
+            .map_err(|e| format!("Failed to delete Parakeet model: {}", e))?;
+        if model_name == crate::config::DEFAULT_PARAKEET_MODEL {
+            if let Some(dir) = get_models_directory() {
+                std::fs::write(dir.join(".tinyasr-removed"), b"").map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(result)
     } else {
         Err("Parakeet engine not initialized".to_string())
     }

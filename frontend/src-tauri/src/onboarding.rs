@@ -188,12 +188,12 @@ pub async fn complete_onboarding<R: Runtime>(
 ) -> Result<(), String> {
     info!("Completing onboarding; summary model ready: {}", summary_ready);
 
-    crate::whisper_engine::commands::whisper_init().await?;
-    let tiny_ready = crate::whisper_engine::commands::whisper_get_available_models().await?
+    crate::parakeet_engine::commands::parakeet_init().await?;
+    let tiny_ready = crate::parakeet_engine::commands::parakeet_get_available_models().await?
         .into_iter()
-        .any(|entry| entry.name == "tiny" && matches!(entry.status, crate::whisper_engine::ModelStatus::Available));
+        .any(|entry| entry.name == crate::config::DEFAULT_PARAKEET_MODEL && matches!(entry.status, crate::parakeet_engine::ModelStatus::Available));
     if !tiny_ready {
-        return Err("Whisper Tiny must be ready before completing setup".to_string());
+        return Err("TinyASR must be ready before completing setup".to_string());
     }
 
     // Step 1: Save model configuration to SQLite database FIRST
@@ -212,21 +212,11 @@ pub async fn complete_onboarding<R: Runtime>(
     }
     info!("Saved summary model config; ready={}", summary_ready);
 
-    // The recommended download may already be selected by the frontend bridge.
-    // Prefer it when ready, and atomically preserve any selection made meanwhile.
-    let parakeet_ready = match crate::parakeet_engine::commands::parakeet_init().await {
-        Ok(()) => crate::parakeet_engine::commands::parakeet_get_available_models().await
-            .map(|models| models.into_iter().any(|entry|
-                entry.name == "stt-parakeet-multilingual"
-                    && matches!(entry.status, crate::parakeet_engine::ModelStatus::Available)))
-            .unwrap_or_else(|error| { warn!("Could not check optional Parakeet model: {}", error); false }),
-        Err(error) => { warn!("Could not initialize optional Parakeet model: {}", error); false }
-    };
-    if let Err(e) = SettingsRepository::initialize_onboarding_transcript_config(pool, parakeet_ready).await {
+    if let Err(e) = SettingsRepository::initialize_onboarding_transcript_config(pool).await {
         error!("Failed to save transcription model config: {}", e);
         return Err(format!("Failed to save transcription model config: {}", e));
     }
-    info!("Initialized transcription model config; Parakeet ready={}", parakeet_ready);
+    info!("Initialized transcription model config");
 
     // Step 2: Only NOW mark onboarding as complete (after DB operations succeed)
     let mut status = load_onboarding_status(&app)

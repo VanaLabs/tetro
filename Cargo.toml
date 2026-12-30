@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor/tinyasr"]
 members = [
     "frontend/src-tauri",
     "llama-helper"

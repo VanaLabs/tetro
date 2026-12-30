@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { RECOMMENDED_SUMMARY_MODEL } from '@/lib/recommended-models';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
 
-export const STARTER_TRANSCRIPTION_MODEL = 'tiny';
+export const STARTER_TRANSCRIPTION_MODEL = 'stt-tinyasr';
 export const STARTER_SUMMARY_MODEL = RECOMMENDED_SUMMARY_MODEL;
 
 interface OnboardingStatus {
@@ -23,8 +23,8 @@ interface OnboardingStatus {
 
 interface OnboardingContextType {
   currentStep: number;
-  whisperReady: boolean;
-  setWhisperReady: (ready: boolean) => void;
+  starterReady: boolean;
+  setStarterReady: (ready: boolean) => void;
   summaryModelDownloaded: boolean;
   setSummaryModelDownloaded: (ready: boolean) => void;
   selectedSummaryModel: string;
@@ -41,15 +41,15 @@ interface OnboardingContextType {
 const OnboardingContext = createContext<OnboardingContextType | undefined>(undefined);
 
 export async function isStarterTranscriptionReady(): Promise<boolean> {
-  await invoke('whisper_init');
-  const models = await invoke<Array<{ name: string; status: unknown }>>('whisper_get_available_models');
+  await invoke('parakeet_init');
+  const models = await invoke<Array<{ name: string; status: unknown }>>('parakeet_get_available_models');
   return models.some((model) => model.name === STARTER_TRANSCRIPTION_MODEL && model.status === 'Available');
 }
 
 export function OnboardingProvider({ children }: { children: React.ReactNode }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [completed, setCompleted] = useState(false);
-  const [whisperReady, setWhisperReady] = useState(false);
+  const [starterReady, setStarterReady] = useState(false);
   const [summaryModelDownloaded, setSummaryModelDownloaded] = useState(false);
   const [selectedSummaryModel, setSelectedSummaryModel] = useState(STARTER_SUMMARY_MODEL);
   const [permissions, setPermissions] = useState<OnboardingPermissions>({
@@ -87,7 +87,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         setCompleted(Boolean(saved?.completed));
         setLegacyParakeetStatus(saved?.model_status.parakeet || 'not_downloaded');
         setSelectedSummaryModel(model);
-        setWhisperReady(speechReady);
+        setStarterReady(speechReady);
         setSummaryModelDownloaded(notesReady);
       } catch (error) {
         console.error('[OnboardingContext] Setup initialization failed:', error);
@@ -109,7 +109,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         current_step: currentStep,
         model_status: {
           parakeet: legacyParakeetStatus,
-          transcription: whisperReady ? 'downloaded' : 'not_downloaded',
+          transcription: starterReady ? 'downloaded' : 'not_downloaded',
           summary: summaryModelDownloaded ? 'downloaded' : 'not_downloaded',
           selected_summary_model: selectedSummaryModel,
         },
@@ -120,15 +120,15 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       });
     }, 500);
     return () => clearTimeout(timer);
-  }, [currentStep, whisperReady, summaryModelDownloaded, selectedSummaryModel, legacyParakeetStatus, completed, initialized]);
+  }, [currentStep, starterReady, summaryModelDownloaded, selectedSummaryModel, legacyParakeetStatus, completed, initialized]);
 
   const completeOnboarding = useCallback(async () => {
     if (completingRef.current) return;
     completingRef.current = true;
     try {
       if (!(await isStarterTranscriptionReady())) {
-        setWhisperReady(false);
-        throw new Error('Whisper Tiny is needed before finishing setup. Download it here first.');
+        setStarterReady(false);
+        throw new Error('TinyASR is needed before finishing setup. Download it here first.');
       }
       const notesReady = await invoke<boolean>('builtin_ai_is_model_ready', {
         modelName: selectedSummaryModel,
@@ -136,7 +136,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       }).catch(() => false);
       setSummaryModelDownloaded(notesReady);
       await invoke('complete_onboarding', { model: selectedSummaryModel, summaryReady: notesReady });
-      setWhisperReady(true);
+      setStarterReady(true);
       setCompleted(true);
     } finally {
       completingRef.current = false;
@@ -155,8 +155,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   return (
     <OnboardingContext.Provider value={{
       currentStep,
-      whisperReady,
-      setWhisperReady,
+      starterReady,
+      setStarterReady,
       summaryModelDownloaded,
       setSummaryModelDownloaded,
       selectedSummaryModel,

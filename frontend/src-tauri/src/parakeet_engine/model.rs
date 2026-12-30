@@ -43,6 +43,8 @@ pub enum ParakeetError {
     TensorShape(String),
     #[error("ONNX Runtime unavailable: {0}")]
     RuntimeUnavailable(String),
+    #[error("TinyASR: {0}")]
+    TinyAsr(String),
 }
 
 pub struct ParakeetModel {

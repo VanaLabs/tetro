@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
-import { LAPILLUS_MODEL } from '@/lib/transcription-language-routing';
+import { LAPILLUS_MODEL, TINYASR_MODEL } from '@/lib/transcription-language-routing';
 import { getModelDisplayName } from '@/lib/parakeet';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -99,7 +99,7 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
         // Use the configured model if available
         setSelectedModelKey(`${configuredMatch.provider}:${configuredMatch.name}`);
       } else {
-        const fallback = allModels.find(model => model.name !== LAPILLUS_MODEL);
+        const fallback = allModels.find(model => model.name === TINYASR_MODEL) ?? allModels.find(model => model.name !== LAPILLUS_MODEL);
         setSelectedModelKey(fallback ? `${fallback.provider}:${fallback.name}` : '');
       }
     }

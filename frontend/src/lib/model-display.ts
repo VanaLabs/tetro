@@ -1,5 +1,6 @@
 /** Display names only. Stored model IDs remain unchanged. */
 const PARAKEET_NAMES: Record<string, string> = {
+  'stt-tinyasr': 'Multilingual · Telegram TinyASR · INT4',
   'stt-parakeet-multilingual': 'Multilingual · Parakeet TDT 0.6B v3 · INT8',
   'stt-parakeet-english': 'English · Parakeet TDT 0.6B v2 · INT8',
   'stt-fastconformer-armenian': 'Armenian · NVIDIA FastConformer · INT8',

@@ -13,7 +13,7 @@ export const DEFAULT_WHISPER_MODEL = 'large-v3-turbo';
  * Default Parakeet model for transcription when no preference is configured.
  * This is the quantized version optimized for speed.
  */
-export const DEFAULT_PARAKEET_MODEL = 'stt-parakeet-multilingual';
+export const DEFAULT_PARAKEET_MODEL = 'stt-tinyasr';
 
 /**
  * Model defaults by provider type

@@ -76,7 +76,7 @@ const Sidebar: React.FC = () => {
   });
   const [transcriptModelConfig, setTranscriptModelConfig] = useState<TranscriptModelProps>({
     provider: 'parakeet',
-    model: 'stt-parakeet-multilingual',
+    model: 'stt-tinyasr',
   });
   const [settingsSaveSuccess, setSettingsSaveSuccess] = useState<boolean | null>(null);
 

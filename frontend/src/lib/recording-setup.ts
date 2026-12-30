@@ -1,12 +1,12 @@
 import { LANGUAGES } from '@/constants/languages';
-import { isArmenianParakeetModel, COHERE_MODEL, cohereLanguage } from './transcription-language-routing';
+import { isArmenianParakeetModel, supportsLanguagePrompt, promptLanguage } from './transcription-language-routing';
 import { canonicalModelName } from './parakeet';
 
 /** Keep the picker and ready screen in sync, including fixed-language model overrides. */
 export function recordingLanguageCode(provider: string, model: string, selected: string) {
   if (provider === 'parakeet') {
     const id = canonicalModelName(model);
-    if (id === COHERE_MODEL) return cohereLanguage(selected);
+    if (supportsLanguagePrompt(id)) return promptLanguage(id, selected);
     if (isArmenianParakeetModel(id)) return 'hy';
     if (id === 'stt-parakeet-english') return 'en';
   }

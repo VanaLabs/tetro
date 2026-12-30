@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 /// Quantization type for Parakeet models
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub enum QuantizationType {
+    Int4,
     FP32,   // Full precision
     Int8,   // 8-bit integer quantization (faster)
 }
@@ -96,12 +97,14 @@ enum ModelKind {
     Transducer,
     /// Cohere Transcribe: preprocessor, encoder, autoregressive decoder with a prompt.
     Cohere,
+    TinyAsr,
 }
 
 /// The loaded model, of either kind.
 enum LoadedModel {
     Transducer(ParakeetModel),
     Cohere(CohereModel),
+    TinyAsr(Box<super::tinyasr_model::TinyAsrModel>),
 }
 
 struct ModelSpec {
@@ -159,6 +162,31 @@ const COHERE_NANO_ARTIFACTS: &[ArtifactSpec] = &[
     ArtifactSpec { filename: "config.json", exact_bytes: 2_269 },
 ];
 
+pub(super) fn requires_explicit_selection(name: &str) -> bool {
+    name == LAPILLUS_ID
+}
+
+const TINYASR_ID: &str = crate::config::DEFAULT_PARAKEET_MODEL;
+
+// Stage the entire verified pack before making it visible to discovery.
+pub(super) fn install_starter(resources: &Path, models: &Path) -> anyhow::Result<()> {
+    let parent = models.join("parakeet");
+    let target = parent.join(TINYASR_ID);
+    let source = resources.join("resources/models").join(TINYASR_ID);
+    if target.exists() || models.join(".tinyasr-removed").exists() || !source.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&parent)?;
+    let staging = tempfile::tempdir_in(&parent)?;
+    for file in find_model_spec(TINYASR_ID).unwrap().artifacts {
+        let path = staging.path().join(file.filename);
+        std::fs::copy(source.join(file.filename), &path)?;
+        crate::model_integrity::verify(&path, &format!("{TINYASR_ID}/{}", file.filename))?;
+    }
+    std::fs::rename(staging.path(), target)?;
+    Ok(())
+}
+
 const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     ModelSpec {
         name: "stt-parakeet-multilingual",
@@ -213,6 +241,21 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
         description: "Experimental Lapillus v3 by Davit Ghazaryan, based on NVIDIA FastConformer (CC BY 4.0). Modified for ONNX INT8.",
         source_base_url: "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129",
         artifacts: LAPILLUS_ARTIFACTS,
+    },
+    ModelSpec {
+        name: TINYASR_ID,
+        kind: ModelKind::TinyAsr,
+        size_mb: 76,
+        quantization: QuantizationType::Int4,
+        speed: "Fast",
+        description: "Telegram TinyASR for Armenian, English, Georgian, Russian and Ukrainian",
+        source_base_url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models",
+        artifacts: &[
+            ArtifactSpec { filename: "ka-hy.tzf.gz", exact_bytes: 36_813_389 },
+            ArtifactSpec { filename: "en-ru-uk.tzf.gz", exact_bytes: 33_400_935 },
+            ArtifactSpec { filename: "tinylid.bin.gz", exact_bytes: 3_877_996 },
+            ArtifactSpec { filename: "silero_vad.onnx.gz", exact_bytes: 1_936_861 },
+        ],
     },
 ];
 
@@ -587,6 +630,8 @@ impl ParakeetEngine {
                     Self::validate_model_directory(&model_path, spec.artifacts).map_err(|e|e.to_string())?;
                     match spec.kind {
                         ModelKind::Transducer => ParakeetModel::new(&model_path, quantized).map(LoadedModel::Transducer),
+                        ModelKind::TinyAsr => super::tinyasr_model::TinyAsrModel::new(&model_path)
+                            .map(Box::new).map(LoadedModel::TinyAsr),
                         ModelKind::Cohere => CohereModel::new(&model_path, quantized).map(LoadedModel::Cohere),
                     }
                     .map_err(|error| error.to_string())
@@ -607,9 +652,9 @@ impl ParakeetEngine {
                 *self.current_model_name.write().await = Some(model_name.to_string());
 
                 log::info!(
-                    "Successfully loaded Parakeet model: {} ({})",
+                    "Successfully loaded Parakeet model: {} ({:?})",
                     model_name,
-                    if quantized { "Int8 quantized" } else { "FP32" }
+                    model_info.quantization
                 );
                 Ok(())
             }
@@ -662,7 +707,7 @@ impl ParakeetEngine {
         self.transcribe_audio_with_language(audio_data, None).await
     }
 
-    /// Transcribe with a language hint. Only models that take a language (Cohere) use it.
+    /// Transcribe with a language hint. Only models that support a language prompt use it.
     pub async fn transcribe_audio_with_language(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<String> {
         let mut model_guard = self.current_model.write().await;
         let model = model_guard
@@ -678,6 +723,7 @@ impl ParakeetEngine {
 
         let text = match model {
             LoadedModel::Transducer(model) => model.transcribe_samples(audio_data).map(|result| result.text),
+            LoadedModel::TinyAsr(model) => model.transcribe_samples(&audio_data, language.as_deref()),
             LoadedModel::Cohere(model) => model.transcribe_samples(audio_data, language.as_deref()),
         }
         .map_err(|e| anyhow!("Parakeet transcription failed: {}", e))?;
@@ -1390,6 +1436,47 @@ mod tests {
             let text = engine.transcribe_audio_with_language(samples, None).await.expect("transcribe");
             println!("transcript: {text}");
             assert!(!text.is_empty());
+        }
+    }
+
+    #[test]
+    fn starter_install_is_atomic_and_respects_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("resources/models").join(TINYASR_ID);
+        std::fs::create_dir_all(&source).unwrap();
+        let target = dir.path().join("parakeet").join(TINYASR_ID);
+        assert!(install_starter(dir.path(), dir.path()).is_err());
+        assert!(!target.exists());
+        std::fs::write(dir.path().join(".tinyasr-removed"), b"").unwrap();
+        install_starter(dir.path(), dir.path()).unwrap();
+        assert!(!target.exists());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires packaged TinyASR resources"]
+    async fn bundled_starter_works_in_an_empty_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let resources = std::env::var_os("TETRO_TEST_RESOURCES")
+            .map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+        install_starter(&resources, dir.path()).unwrap();
+        let engine = ParakeetEngine::new_with_models_dir(Some(dir.path().to_owned())).unwrap();
+        let models = engine.discover_models().await.unwrap();
+        let ready: Vec<_> = models.iter().filter(|m| matches!(m.status, ModelStatus::Available)).collect();
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].name, TINYASR_ID);
+        engine.load_model(TINYASR_ID).await.unwrap();
+    }
+
+    #[test]
+    fn tinyasr_is_the_verified_starter() {
+        let spec = find_model_spec(TINYASR_ID).unwrap();
+        assert!(!requires_explicit_selection(spec.name));
+        assert_eq!(spec.name, crate::config::DEFAULT_PARAKEET_MODEL);
+        let catalog: serde_json::Value = serde_json::from_str(include_str!("../../model-fingerprints.json")).unwrap();
+        for file in spec.artifacts {
+            let entry = &catalog[format!("{TINYASR_ID}/{}", file.filename)];
+            assert_eq!(entry["size"], file.exact_bytes);
+            assert_eq!(entry["source"], format!("{}/{}", spec.source_base_url, file.filename));
         }
     }
 
