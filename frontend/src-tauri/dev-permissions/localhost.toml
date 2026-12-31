@@ -3,6 +3,8 @@
 identifier = "dev-local"
 description = "Local frontend development access to registered app commands"
 commands.allow = [
+  "get_diagnostics_enabled",
+  "set_diagnostics_enabled",
   "api_get_meeting_preferences",
   "api_recording_saved",
   "api_finish_quit",

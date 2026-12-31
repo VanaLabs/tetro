@@ -75,7 +75,7 @@ Browse Tetro’s models and experiments on [Vana Labs’ Hugging Face profile](h
 
 Tetro checks model files in its catalog against known SHA-256 checksums. It stores saved API keys in your operating system’s credential store and requires HTTPS when sending transcripts or API keys to remote providers.
 
-Tetro has no usage analytics. Model downloads contact the distributor. Update checks contact GitHub without sending meeting content. [Read the privacy policy](PRIVACY_POLICY.md).
+Optional error and performance reports are off by default. You can turn them on in **About → Privacy**. Model downloads contact the distributor. Update checks contact GitHub without sending meeting content. [Read the privacy policy](PRIVACY_POLICY.md).
 
 ## Install Tetro
 
@@ -122,3 +122,15 @@ See the [release guide](docs/RELEASING.md) for packaging and updater signatures.
 Tetro is developed by [Vana Labs](https://github.com/VanaLabs). [Issues](https://github.com/VanaLabs/tetro/issues) and [contributions](CONTRIBUTING.md) are welcome.
 
 The project’s code and written documentation use the [MIT License](LICENSE.md). Third-party components retain their own licenses. The Tetro name, wordmark, icons and identity artwork belong to Vana Labs. See the [brand guidelines](BRAND.md) before distributing a fork.
+
+---
+
+<p align="center"><sub>Sponsored by</sub></p>
+<p align="center">
+  <a href="https://sentry.io/for/open-source/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="frontend/public/tetro/sentry-white.svg">
+      <img src="frontend/public/tetro/sentry-dark.svg" width="136" alt="Sentry">
+    </picture>
+  </a>
+</p>

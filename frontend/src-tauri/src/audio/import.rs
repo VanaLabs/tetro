@@ -263,6 +263,7 @@ async fn start_import_reserved<R: Runtime>(
 ) -> Result<ImportResult> {
 
 
+    let measurement = crate::diagnostics::Measurement::start(crate::diagnostics::Operation::AudioImport);
     let result = run_import(
         app.clone(),
         source_path,
@@ -274,6 +275,10 @@ async fn start_import_reserved<R: Runtime>(
     )
     .await;
 
+
+    if !IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        measurement.finish(result.is_err().then_some(crate::diagnostics::Failure::AudioImport));
+    }
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);

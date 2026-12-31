@@ -39,9 +39,29 @@ Recordings and the meeting database are ordinary local files, not separately
 encrypted by Tetro. Existing backups may retain data or API keys saved by
 older builds.
 
+## Optional diagnostics
+
+**Share diagnostics with Sentry** is off by default. You can turn it on or off
+in **About → Privacy** on each device. Tetro works without it.
+
+When enabled, Tetro sends predefined error categories and a sample of timings
+for starting and saving recordings and importing audio to our EU project at
+[Sentry](https://sentry.io/privacy/). About one in ten successful operations is
+sampled. Reports include the app version, operating system, processor
+architecture, build environment, timestamp and random event identifiers.
+A Rust panic can also include the code line and column where it occurred.
+
+Reports exclude recordings, titles, transcripts, notes, file paths, raw error
+messages, keys and screen captures. Tetro does not attach a persistent user or
+device ID. Sentry receives your IP address as part of the network connection.
+We configured the project to discard IP addresses from stored events.
+
+Turning sharing off stops new reports and discards queued reports. It cannot
+recall reports already sent or in transit.
+
 ## Other connections
 
-Tetro does not include usage analytics. It checks GitHub Releases for new
+Tetro checks GitHub Releases for new
 versions at startup and periodically while open. GitHub receives ordinary
 connection information such as your IP address. Update checks do not send
 recordings, transcripts, or API keys. Updates are downloaded and installed

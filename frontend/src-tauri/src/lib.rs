@@ -42,6 +42,7 @@ pub(crate) use perf_trace;
 
 // Declare audio module
 pub mod app_profile;
+mod diagnostics;
 pub mod credentials;
 pub mod app_permissions;
 pub mod network_security;
@@ -537,6 +538,7 @@ pub fn run() {
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .setup(|_app| {
             app_profile::initialize(_app.handle())?;
+            diagnostics::initialize();
             app_menu::install(_app)?;
             #[cfg(not(target_os = "windows"))]
             if let Err(error) = catch_onnx_runtime_init(|| {
@@ -683,6 +685,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            diagnostics::get_diagnostics_enabled,
+            diagnostics::set_diagnostics_enabled,
             meeting_preferences::api_get_meeting_preferences,
             quit_guard::api_recording_saved,
             quit_guard::api_finish_quit,

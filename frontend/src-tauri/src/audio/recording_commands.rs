@@ -4,6 +4,7 @@
 // Delegates to transcription and recording modules for actual implementation.
 
 use anyhow::Result;
+use crate::diagnostics::{Failure, Measurement, Operation};
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -435,14 +436,19 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     });
 
     // Start recording with resolved devices (replaces start_recording_with_defaults_and_auto_save call)
-    let transcription_receiver = manager
+    let measurement = Measurement::start(Operation::RecordingStart);
+    let started = manager
         .start_recording(
             microphone_device, system_device, auto_save,
             #[cfg(target_os = "macos")]
             deadline,
         )
-        .await
-        .map_err(|error| map_recording_start_error(&app, error))?;
+        .await;
+    measurement.finish(started.as_ref().err().map(|error| match error {
+        RecordingStartError::TranscriptionRuntime(_) => Failure::SpeechStartup,
+        RecordingStartError::Other(_) => Failure::RecordingStart,
+    }));
+    let transcription_receiver = started.map_err(|error| map_recording_start_error(&app, error))?;
 
     // Take the device event receiver BEFORE storing manager globally.
     // A background task will process device events (hot-swap) without frontend polling.
@@ -597,14 +603,19 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     });
 
     // Start recording with specified devices and auto_save setting
-    let transcription_receiver = manager
+    let measurement = Measurement::start(Operation::RecordingStart);
+    let started = manager
         .start_recording(
             mic_device, system_device, auto_save,
             #[cfg(target_os = "macos")]
             deadline,
         )
-        .await
-        .map_err(|error| map_recording_start_error(&app, error))?;
+        .await;
+    measurement.finish(started.as_ref().err().map(|error| match error {
+        RecordingStartError::TranscriptionRuntime(_) => Failure::SpeechStartup,
+        RecordingStartError::Other(_) => Failure::RecordingStart,
+    }));
+    let transcription_receiver = started.map_err(|error| map_recording_start_error(&app, error))?;
 
     // Take the device event receiver BEFORE storing manager globally.
     // A background task will process device events (hot-swap) without frontend polling.
@@ -894,14 +905,17 @@ pub async fn stop_recording<R: Runtime>(
         let meeting_name = manager.get_meeting_name();
         let transcript_count = manager.transcript_writer().count();
 
+        let measurement = Measurement::start(Operation::RecordingSave);
         match tokio::time::timeout(
             tokio::time::Duration::from_secs(300), // 5 minutes max for file I/O
             manager.save_recording_only(&app)
         ).await {
             Ok(Ok(_)) => {
+                measurement.finish(None);
                 info!("✅ Recording data saved successfully during cleanup");
             }
             Ok(Err(e)) => {
+                measurement.finish(Some(Failure::RecordingSave));
                 warn!(
                     "⚠️ Error during recording cleanup (transcripts preserved): {}",
                     e
@@ -909,6 +923,7 @@ pub async fn stop_recording<R: Runtime>(
                 let _=app.emit("tetro-file-sync-error","Recording files could not finish saving. Check available disk space before retrying recovery.");
             }
             Err(_) => {
+                measurement.finish(Some(Failure::SaveTimeout));
                 warn!("⏱️ File I/O timeout (5 minutes) reached during save, continuing shutdown");
                 let _=app.emit("tetro-file-sync-error","Recording files could not finish saving. Check available disk space before retrying recovery.");
             }

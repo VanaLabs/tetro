@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Vana">
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#ffffff" />
+  <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="none" stroke="#e7e5e4" />
+  <path
+    d="M427 0L22 1118L390 1118L557 571Q591 461 616 346Q641 231 667 103L603 103Q628 231 652.5 345.5Q677 460 710 571L874 1118L1238 1118L831 0Z"
+    fill="#0a0a0a"
+    transform="translate(12.5 45.5) scale(0.0255 -0.0255)"
+  />
+  <circle cx="49" cy="42" r="4.2" fill="#0e7490" />
+</svg>

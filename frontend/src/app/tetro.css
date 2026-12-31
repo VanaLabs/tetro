@@ -106,9 +106,6 @@ body :where(.tetro-key,.tetro-pane-toolbar button,.tetro-page-toolbar>button,.te
 .tetro-sidebar { flex-shrink:0; min-height:0; display:flex; flex-direction:column; position:relative; container-type:inline-size; background:var(--tetro-side); border-right:1px solid var(--tetro-line); }
 .tetro-brand { display:flex; justify-content:space-between; align-items:center; padding:12px 12px 8px 16px; }
 .tetro-brand-home { display:inline-flex; align-items:center; min-height:40px; padding:2px 4px; border-radius:5px; color:var(--tetro-ink); }
-.tetro-about-identity { padding:22px 0 16px; }
-.tetro-about-identity h2 { margin:0; line-height:1; }
-.tetro-about-identity p { margin:14px 0 0; font-size:12px; color:var(--tetro-muted); }
 .tetro-icon { width:28px; height:28px; display:inline-flex; justify-content:center; align-items:center; flex-shrink:0; border-radius:6px; color:var(--tetro-muted); transition:background .15s,color .15s; }
 .tetro-icon:hover { background:var(--tetro-selected); color:var(--tetro-ink); }
 .tetro-icon svg,.tetro-navigation svg,.tetro-search svg,.tetro-sidebar-bottom svg { width:16px; height:16px; }
@@ -520,18 +517,61 @@ body :where(.tetro-key,.tetro-pane-toolbar button,.tetro-page-toolbar>button,.te
 .tetro-template-columns h3 { font-family:var(--font-tetro-mono),monospace; font-size:10.5px; font-weight:400; color:var(--tetro-faint); margin:22px 0 8px; }
 .tetro-template-columns ul { list-style:disc; padding-left:18px; margin-bottom:24px; line-height:1.9; }
 .tetro-template-columns li::marker { color:var(--tetro-accent); }
-.tetro-about-dialog { width:min(560px,calc(100vw - 32px)); max-width:none; height:min(380px,calc(100dvh - 32px)); max-height:none; display:flex; flex-direction:column; overflow:hidden; animation:none!important; transition:none!important; }
-.tetro-about { font-size:13px; line-height:1.6; display:flex; flex:1; flex-direction:column; gap:12px; min-height:0; overflow:hidden; }
-.tetro-about h2 { font-size:18px; font-weight:600; }
-.tetro-about>.tetro-format { justify-self:start; }
-.tetro-about-body { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; padding-right:8px; }
-.tetro-about-description { max-width:48ch; margin:4px 0 10px; }
-.tetro-about-note { color:var(--tetro-muted); }
-.tetro-about-actions { margin-top:28px; padding-bottom:8px; justify-content:flex-start; flex-wrap:wrap; gap:10px; }
-.tetro-about-feedback-hint { margin:0; padding-bottom:8px; color:var(--tetro-muted); font-size:12px; }
-.tetro-about-head { display:flex; align-items:center; gap:14px; }
-.tetro-about-head p { color:var(--tetro-muted); font-size:12.5px; }
+/* About — one fixed frame for the three tabs, with independent scrolling. */
+.tetro-about-dialog { width:min(638px,calc(100vw - 32px)); max-width:none; height:min(484px,calc(100dvh - 32px)); max-height:none; padding:0; display:flex; flex-direction:column; overflow:hidden; animation:none!important; transition:none!important; }
+.tetro-about { --about-inset:30px; position:relative; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; font-size:13px; line-height:1.55; }
+.tetro-about>.tetro-format { align-self:flex-start; margin:16px var(--about-inset); flex-shrink:0; }
+.tetro-about-body { flex:1; min-height:0; padding:4px var(--about-inset) 22px; overflow-y:auto; }
+.tetro-about[data-page=about]>.tetro-format { position:absolute; z-index:1; background:#ffffff75; backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); }
+.dark .tetro-about[data-page=about]>.tetro-format { background:#0a122a70; }
+.tetro-about[data-page=about]>.tetro-about-body { padding:0; }
+.tetro-about-overview { display:flex; flex-direction:column; min-height:100%; }
+.tetro-about-landscape {
+  display:flex; align-items:flex-end; gap:12px; padding:80px var(--about-inset) 0;
+  height:222px; flex:none; align-content:flex-start; flex-wrap:wrap;
+  background:url('/tetro/ararat-dawn.webp') center / cover no-repeat;
+}
+.dark .tetro-about-landscape { background-image:url('/tetro/ararat-dusk.webp'); }
+.tetro-about-landscape h2 { margin:0; line-height:1; }
+.tetro-about-landscape>span { padding-bottom:1px; font-size:12px; font-weight:540; font-variant-numeric:tabular-nums; }
+.tetro-about-details { display:grid; grid-template-columns:minmax(0,1fr) 172px; gap:24px; align-items:center; padding:26px var(--about-inset); flex:1; }
+.tetro-about-copy p:first-child { max-width:39ch; font-size:16px; font-weight:560; letter-spacing:-.018em; line-height:1.4; text-wrap:balance; }
+.tetro-about-copy p+p { margin-top:6px; color:var(--tetro-muted); }
+.tetro-about-copy p:last-child { margin-top:16px; }
+.tetro-about-copy a { display:inline-flex; align-items:center; gap:1px; font-weight:570; color:var(--tetro-ink); text-underline-offset:3px; }
+.tetro-about-copy a:hover { color:var(--tetro-accent-ink); text-decoration:underline; }
+.tetro-about-actions { display:grid; gap:9px; }
+.tetro-about-actions button { display:flex; align-items:center; gap:9px; padding:0 13px; min-height:36px; border-radius:10px; font-size:13px; font-weight:530; color:var(--tetro-ink); background:var(--well); }
+.tetro-about-actions button:hover:not(:disabled) { background:var(--hover-surface); }
+.tetro-about-actions button[data-available=true] { background:var(--tone); color:var(--ember); }
+.tetro-about-actions button:disabled { opacity:.55; }
+.tetro-about-credits { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; border-top:1px solid var(--edge); margin:0 var(--about-inset); padding:18px 0 20px; line-height:1.35; }
+.tetro-about-credits a { display:inline-flex; align-items:center; gap:10px; color:var(--tetro-ink); text-align:left; text-decoration:none; }
+.tetro-about-credits strong { font-size:14px; font-weight:620; letter-spacing:-.02em; }
+.tetro-vana-logo { width:40px; height:40px; background:url('/tetro/vana-labs.svg') center/contain no-repeat; }
+.tetro-vana-url { display:flex; align-items:center; gap:2px; font-size:12px; color:var(--tetro-muted); }
+.tetro-about-credits a:is(:hover,:focus-visible) .tetro-vana-url { color:var(--tetro-accent-ink); text-decoration:underline; text-underline-offset:3px; }
+.tetro-sponsor { display:grid; justify-items:center; gap:5px; color:var(--tetro-muted); font-size:11.5px; }
+.tetro-sponsor span { width:91px; aspect-ratio:122/27; background:url('/tetro/sentry-dark.svg') center/contain no-repeat; }
+.dark .tetro-sponsor span { background-image:url('/tetro/sentry-white.svg'); }
+.tetro-sponsor:hover { color:var(--tetro-accent-ink); }
+.tetro-about-overview :is(a,button):focus-visible { outline:2px solid var(--tetro-accent-ink); outline-offset:2px; border-radius:8px; }
+@media (max-width:590px), (max-height:502px) {
+  .tetro-about { --about-inset:20px; }
+  .tetro-about[data-page=about]>.tetro-format { position:static; background:var(--well); }
+  .tetro-about-landscape { height:170px; padding-top:36px; }
+  .tetro-about-details { grid-template-columns:1fr; gap:16px; padding-block:20px; }
+  .tetro-about-actions { grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr)); }
+  .tetro-about-actions button { justify-content:center; }
+}
+@media (max-width:430px) {
+  .tetro-about { --about-inset:14px; }
+  .tetro-about-landscape { height:154px; padding-top:20px; background-position:65% center; }
+  .tetro-about-landscape>span { font-size:11px; }
+  .tetro-about>.tetro-format { margin-right:40px; }
+}
 .tetro-privacy { display:grid; gap:10px; }
+.tetro-privacy .tetro-diagnostics { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px; }
 .tetro-privacy dt { font-weight:600; font-size:13px; }
 .tetro-privacy dd { color:var(--tetro-muted); font-size:12.5px; line-height:1.5; }
 
