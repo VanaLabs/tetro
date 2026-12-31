@@ -13,7 +13,7 @@ pub fn verify(path:&Path,key:&str)->anyhow::Result<()> {
     let expected=CATALOG.get(key).ok_or_else(||anyhow::anyhow!("No fingerprint for model {key}"))?;
     verify_expected(path,key,&expected.sha256,expected.size)
 }
-fn verify_expected(path:&Path,key:&str,sha:&str,size:u64)->anyhow::Result<()> {
+pub(crate) fn verify_expected(path:&Path,key:&str,sha:&str,size:u64)->anyhow::Result<()> {
     anyhow::ensure!(!path.symlink_metadata()?.file_type().is_symlink(),"Model cannot be a symbolic link");
     let mut file=std::fs::File::open(path)?; let before=file.metadata()?;
     anyhow::ensure!(before.len()==size,"Model size does not match its catalog fingerprint");

@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import { SelectedDevices } from '@/components/DeviceSelection';
 import { configService, ModelConfig } from '@/services/configService';
+import { setTinyAsrLanguages } from '@/lib/transcription-language-routing';
 import { invoke } from '@tauri-apps/api/core';
 
 import { BetaFeatures, BetaFeatureKey, loadBetaFeatures, saveBetaFeatures } from '@/types/betaFeatures';
@@ -49,6 +50,7 @@ interface ConfigContextType extends ReturnType<typeof useRecordingSummary> {
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
   isModelConfigLoading: boolean;
+  isTranscriptConfigLoading: boolean;
 
   // Transcript model configuration
   transcriptModelConfig: TranscriptModelProps;
@@ -105,6 +107,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [isModelConfigLoading, setIsModelConfigLoading] = useState(true);
 
   // Transcript model configuration state
+  const [isTranscriptConfigLoading, setTranscriptConfigLoading] = useState(true);
   const [transcriptModelConfig, setTranscriptModelConfig] = useState<TranscriptModelProps>({
     provider: 'parakeet',
     model: 'stt-tinyasr',
@@ -134,6 +137,23 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     micDevice: null,
     systemDevice: null
   });
+
+  const [languageRevision, refreshLanguages] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const changed = () => {
+      active = false;
+      refreshLanguages(n => n + 1);
+    };
+    window.addEventListener('tinyasr-languages-changed', changed);
+    invoke<{ selected: string[] }>('tinyasr_languages', { preferencesOnly: true }).then(data => {
+      if (active && data?.selected) {
+        setTinyAsrLanguages(data.selected);
+        refreshLanguages(n => n + 1);
+      }
+    }).catch(() => {});
+    return () => { active = false; window.removeEventListener('tinyasr-languages-changed', changed); };
+  }, []);
 
   // Language preference state
   const [selectedLanguage, setSelectedLanguage] = useState<string>(() => {
@@ -207,6 +227,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.error('[ConfigContext] Failed to load transcript config:', error);
+      } finally {
+        setTranscriptConfigLoading(false);
       }
     };
     loadTranscriptConfig();
@@ -492,6 +514,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     modelConfig,
     setModelConfig,
     isModelConfigLoading,
+    isTranscriptConfigLoading,
     ...recordingSummary,
     providerApiKeys,
     updateProviderApiKey,
@@ -514,8 +537,10 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     loadPreferences,
     updateNotificationSettings,
   }), [
+    languageRevision,
     modelConfig,
     isModelConfigLoading,
+    isTranscriptConfigLoading,
     recordingSummary,
     providerApiKeys,
     updateProviderApiKey,

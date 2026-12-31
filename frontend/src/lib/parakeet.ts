@@ -85,8 +85,8 @@ export const MODEL_DISPLAY_CONFIG: Record<string, ModelDisplayInfo> = {
   },
   'stt-tinyasr': {
     friendlyName: parakeetDisplayName('stt-tinyasr'),
-    tagline: 'Armenian, English, Georgian, Russian and Ukrainian.',
-    languages: '5 languages',
+    tagline: 'Transcribe in your chosen languages.',
+    languages: 'Optional language packs',
     tier: 'balanced'
   },
   'stt-cohere-nano-multilingual': {
@@ -127,7 +127,7 @@ export const PARAKEET_MODEL_CONFIGS: Record<string, Partial<ParakeetModelInfo>> 
   },
   'stt-tinyasr': {
     description: 'Telegram TinyASR',
-    size_mb: 76,
+    size_mb: 39,
     quantization: 'Int4'
   },
   'stt-cohere-nano-multilingual': {

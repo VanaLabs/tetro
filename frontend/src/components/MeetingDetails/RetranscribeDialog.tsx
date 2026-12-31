@@ -26,7 +26,8 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
-import { isArmenianParakeetModel, ARMENIAN_WHISPER_MODELS, batchLanguage, supportsLanguagePrompt, promptLanguage, isArmenianWhisperModel, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
+import { speechOptions } from '@/lib/tinyasr-languages';
+import { isArmenianParakeetModel, ARMENIAN_WHISPER_MODELS, batchLanguage, supportsLanguagePrompt, displayedPromptLanguage, whisperLanguage, isArmenianWhisperModel, languagesForTranscriptionProvider } from '@/lib/transcription-language-routing';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import { canonicalModelName } from '@/lib/parakeet';
 
@@ -102,7 +103,7 @@ export function RetranscribeDialog({
   const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
   const modelId = canonicalModelName(selectedModelDetails?.name ?? '');
   const acceptsPrompt = supportsLanguagePrompt(modelId);
-  const languages = acceptsPrompt ? languagesForTranscriptionProvider(LANGUAGES, 'parakeet', modelId) : LANGUAGES;
+  const languages = acceptsPrompt ? languagesForTranscriptionProvider(speechOptions(LANGUAGES, modelId), 'parakeet', modelId) : LANGUAGES;
   const fixedLanguage = isParakeetModel && isArmenianParakeetModel(modelId) ? 'hy'
     : isParakeetModel && modelId === 'stt-parakeet-english' ? 'en' : null;
 
@@ -333,7 +334,7 @@ export function RetranscribeDialog({
                   <Globe className="h-4 w-4 text-muted-foreground" />
                   <span className="text-sm font-medium">Spoken language</span>
                 </div>
-                <LanguageChooser options={languages.map(l => ({ code: l.code, label: l.name }))} value={acceptsPrompt ? promptLanguage(modelId, selectedLang) : fixedLanguage ?? selectedLang} onChange={chooseLanguage} />
+                <LanguageChooser options={languages.map(l => ({ code: l.code, label: l.name }))} value={acceptsPrompt ? displayedPromptLanguage(modelId, selectedLang) : fixedLanguage ?? whisperLanguage(selectedLang)} onChange={chooseLanguage} />
                 <p className="text-xs text-muted-foreground">
                   {fixedLanguage ? `This model hears ${fixedLanguage === 'hy' ? 'Armenian' : 'English'} only. Choose another language to switch models.` : isParakeetModel && !acceptsPrompt ? 'This model detects the language itself. Picking a language switches to a Whisper model.' : 'Pick the spoken language for better accuracy, or let it detect automatically.'}
                 </p>

@@ -715,6 +715,9 @@ pub fn run() {
             whisper_engine::local_models::whisper_import_model,
             // Parakeet engine commands
             parakeet_engine::commands::parakeet_init,
+            parakeet_engine::tinyasr_languages::tinyasr_languages,
+            parakeet_engine::tinyasr_languages::save_tinyasr_languages,
+            parakeet_engine::tinyasr_languages::cancel_tinyasr_languages,
             parakeet_engine::commands::parakeet_get_available_models,
             parakeet_engine::commands::parakeet_load_model,
             parakeet_engine::commands::parakeet_get_current_model,

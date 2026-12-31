@@ -44,6 +44,8 @@
 }
 .shell .footer button:not(:global(.tetro-key-amber)):enabled:hover { background:var(--choice)!important; }
 .shell button:focus-visible { outline:2px solid var(--tetro-accent); outline-offset:3px; }
+.shell[data-step='2'] .page { width:min(100%,780px); --setup-gap:clamp(14px,2.7vh,26px); padding-bottom:var(--setup-gap); }
+.shell[data-step='2'] .description { max-width:540px; }
 @media(max-width:690px) { .bar { flex-direction:column; gap:8px; } }
 @media(max-height:630px) {
   .shell { padding-block:10px; --setup-gap:15px; }
@@ -53,7 +55,7 @@
   .shell .footer button { height:36px!important; }
 }
 @media(max-height:540px) {
-  .shell[data-step='2'] { --setup-gap:10px; }
+  .shell[data-step='2'] .page { --setup-gap:10px; }
   .shell[data-step='2'] .page { padding-block:8px; }
   .footer { row-gap:5px; }
 }
@@ -64,3 +66,5 @@
   @keyframes reveal { from { opacity:0; transform:translateY(8px); } }
 }
 @media(prefers-reduced-transparency:reduce) { .content { background:var(--tetro-paper); } }
+
+@media(max-width:870px) { .bar { flex-wrap:wrap; } }

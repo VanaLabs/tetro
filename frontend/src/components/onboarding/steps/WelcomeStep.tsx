@@ -11,7 +11,7 @@ export function WelcomeStep({ totalSteps }: { totalSteps: number }) {
 
   const features = [
     { icon: ShieldCheck, title: 'Local by default', text: 'Built-in models process recordings on your device.' },
-    { icon: Languages, title: 'Transcribe in your language', text: 'Choose a speech model for Armenian, English and more.' },
+    { icon: Languages, title: 'Transcribe in your language', text: 'Pick the languages you use in meetings.' },
     { icon: ListChecks, title: 'Keep track of tasks', text: 'Action items from your summaries appear in one list.' },
     { icon: FileDown, title: 'Share your notes', text: 'Export a summary or transcript as PDF or Markdown.' },
   ];

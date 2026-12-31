@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { LanguageStep } from './steps/LanguageStep';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import {
   WelcomeStep,
@@ -25,18 +26,17 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     checkPlatform();
   }, []);
 
-  // Step 1: Welcome
-  // Step 2: Choose starter models. Step 3: macOS recording permissions.
 
   if (isMac === null) return null;
   // A saved permissions step only exists on macOS.
-  const step = isMac ? currentStep : Math.min(currentStep, 2);
+  const step = isMac ? currentStep : Math.min(currentStep, 3);
 
   return (
     <div className="tetro-shell onboarding-flow">
-      {step === 1 && <WelcomeStep totalSteps={isMac ? 3 : 2} />}
-      {step === 2 && <DownloadProgressStep isMac={isMac} />}
-      {step === 3 && isMac && <PermissionsStep />}
+      {step === 1 && <WelcomeStep totalSteps={isMac ? 4 : 3} />}
+      {step === 2 && <LanguageStep isMac={isMac} />}
+      {step === 3 && <DownloadProgressStep isMac={isMac} />}
+      {step === 4 && isMac && <PermissionsStep />}
     </div>
   );
 }

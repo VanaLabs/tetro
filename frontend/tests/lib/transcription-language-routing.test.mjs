@@ -24,7 +24,7 @@ function loadTsModule(relativePath) {
   vm.runInNewContext(compiled, {
     exports: module.exports,
     module,
-    require,
+    require: id => id === '../constants/languages' ? loadTsModule('src/constants/languages.ts') : require(id),
     Set,
   });
   return module.exports;

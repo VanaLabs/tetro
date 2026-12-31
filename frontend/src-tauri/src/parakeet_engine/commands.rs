@@ -38,7 +38,7 @@ pub fn set_models_directory<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Get the configured models directory
-fn get_models_directory() -> Option<PathBuf> {
+pub(super) fn get_models_directory() -> Option<PathBuf> {
     MODELS_DIR.lock().unwrap().clone()
 }
 
@@ -388,6 +388,12 @@ pub async fn parakeet_download_model<R: Runtime>(
     app_handle: AppHandle<R>,
     model_name: String,
 ) -> Result<(), String> {
+    let _pack_guard = if model_name == crate::config::DEFAULT_PARAKEET_MODEL {
+        Some(super::tinyasr_languages::PACK_WRITE.try_lock()
+            .map_err(|_| "Wait for the current language download to finish or cancel it.")?)
+    } else {
+        None
+    };
     let engine = {
         let guard = PARAKEET_ENGINE.lock().unwrap();
         guard.as_ref().cloned()
@@ -526,6 +532,12 @@ pub async fn parakeet_retry_download<R: Runtime>(
 
 #[command]
 pub async fn parakeet_delete_corrupted_model(model_name: String) -> Result<String, String> {
+    let _pack_guard = if model_name == crate::config::DEFAULT_PARAKEET_MODEL {
+        Some(super::tinyasr_languages::PACK_WRITE.try_lock()
+            .map_err(|_| "Wait for the current language download to finish or cancel it.")?)
+    } else {
+        None
+    };
     let engine = {
         let guard = PARAKEET_ENGINE.lock().unwrap();
         guard.as_ref().cloned()

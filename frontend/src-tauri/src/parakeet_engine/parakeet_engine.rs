@@ -245,13 +245,12 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
     ModelSpec {
         name: TINYASR_ID,
         kind: ModelKind::TinyAsr,
-        size_mb: 76,
+        size_mb: 39,
         quantization: QuantizationType::Int4,
         speed: "Fast",
-        description: "Telegram TinyASR for Armenian, English, Georgian, Russian and Ukrainian",
-        source_base_url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models",
+        description: "Telegram TinyASR with optional language packs",
+        source_base_url: super::tinyasr_languages::MODEL_URL,
         artifacts: &[
-            ArtifactSpec { filename: "ka-hy.tzf.gz", exact_bytes: 36_813_389 },
             ArtifactSpec { filename: "en-ru-uk.tzf.gz", exact_bytes: 33_400_935 },
             ArtifactSpec { filename: "tinylid.bin.gz", exact_bytes: 3_877_996 },
             ArtifactSpec { filename: "silero_vad.onnx.gz", exact_bytes: 1_936_861 },

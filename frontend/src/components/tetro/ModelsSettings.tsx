@@ -9,6 +9,7 @@ import { RECOMMENDED_SUMMARY_MODEL } from '@/lib/recommended-models';
 import { SettingGroup, SettingRow } from '@/components/tetro/SettingRow';
 import { VocabularyEditor } from '@/components/tetro/Vocabulary';
 import { OllamaModels, CustomServer } from '@/components/tetro/ModelSources';
+import { LanguageStep } from '@/components/onboarding/steps/LanguageStep';
 import { ModelPicker } from './ModelPicker';
 import { ModelManager } from '@/components/WhisperModelManager';
 import { ParakeetModelManager } from '@/components/ParakeetModelManager';
@@ -42,6 +43,12 @@ const SECTIONS: { id: ModelsSection; label: string }[] = [
 
 /** Model management is organized by job, with connected services in their own section. */
 export function ModelsSettings({ section, onSectionChange, browseSummaryOnOpen = false, browseTranscriptionOnOpen = false }: { section: ModelsSection; onSectionChange: (section: ModelsSection) => void; browseSummaryOnOpen?: boolean; browseTranscriptionOnOpen?: boolean }) {
+  const [languagesOpen, setLanguagesOpen] = useState(false);
+  useEffect(() => {
+    const removed = () => setLanguagesOpen(false);
+    window.addEventListener('tinyasr-removed', removed);
+    return () => window.removeEventListener('tinyasr-removed', removed);
+  }, []);
   const { transcriptModelConfig, modelConfig, selectedLanguage } = useConfig();
   const [notesRecommendation, setNotesRecommendation] = useState(RECOMMENDED_SUMMARY_MODEL);
   useEffect(() => { let disposed = false; void invoke<string>('builtin_ai_get_recommended_model').then(model => { if (!disposed) setNotesRecommendation(model); }).catch(() => {}); return () => { disposed = true; }; }, []);
@@ -104,6 +111,10 @@ export function ModelsSettings({ section, onSectionChange, browseSummaryOnOpen =
       <h2 id="tetro-model-transcription-heading">Transcription models</h2>
       <p>Turn recorded speech into text on this device. Sizes are downloads; speed and accuracy vary with your computer, language and audio quality.</p>
       <SettingGroup title="Current model"><SettingRow label="Transcription model"><ModelPicker purpose="transcription" onGetMore={() => setBrowseTranscription(true)} /></SettingRow></SettingGroup>
+      <details className="tetro-model-disclosure" open={languagesOpen} onToggle={event => setLanguagesOpen(event.currentTarget.open)}>
+        <summary>Choose TinyASR languages <span>English included</span></summary>
+        {languagesOpen && <LanguageStep settings />}
+      </details>
       <div className="tetro-model-browse-filters">
         <label>Model family <select value={speechFamily} onChange={event => { const next = event.target.value as typeof speechFamily; setSpeechFamily(next); if (next === 'whisper' && speechCoverage === 'english') setSpeechCoverage('all'); }}><option value="all">All families</option><option value="parakeet">Parakeet, FastConformer and Cohere</option><option value="whisper">Whisper</option></select></label>
         <label>Language focus <select value={speechCoverage} onChange={event => { const next = event.target.value as typeof speechCoverage; setSpeechCoverage(next); if (next === 'english' && speechFamily === 'whisper') setSpeechFamily('all'); }}><option value="all">All languages</option><option value="multilingual">Multilingual</option><option value="armenian">Armenian focused</option><option value="english">English only</option></select></label>

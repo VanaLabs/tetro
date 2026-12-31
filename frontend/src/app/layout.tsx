@@ -28,6 +28,7 @@ import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
 import { TranscriptProvider } from '@/contexts/TranscriptContext'
 import { ConfigProvider, useConfig } from '@/contexts/ConfigContext'
 import { OnboardingProvider } from '@/contexts/OnboardingContext'
+import { LanguageUpgrade } from '@/components/onboarding/steps/LanguageStep'
 import { OnboardingFlow } from '@/components/onboarding'
 import { loadBetaFeatures } from '@/types/betaFeatures'
 import { DownloadProgressToastProvider } from '@/components/shared/DownloadProgressToast'
@@ -304,6 +305,7 @@ export default function RootLayout({
                                   <OnboardingFlow onComplete={handleOnboardingComplete} />
                                 ) : (
                                   <div className="tetro-shell">
+                                    {onboardingCompleted && <LanguageUpgrade />}
                                     <Sidebar />
                                     <MainContent>{children}</MainContent>
                                   </div>

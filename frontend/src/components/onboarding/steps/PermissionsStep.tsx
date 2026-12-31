@@ -144,8 +144,8 @@ export function PermissionsStep() {
     <OnboardingContainer
       title="Recording permissions"
       description={allPermissionsGranted ? "Both audio sources are ready. You can change them in Settings." : "Enable both to record a full conversation, or set them up later in Settings."}
-      step={3}
-      totalSteps={3}
+      step={4}
+      totalSteps={4}
       navigationDisabled={pending !== null || finishing}
       footer={<>
         {!allPermissionsGranted && <button onClick={handleSkip} disabled={pending !== null || finishing} className="tetro-key">

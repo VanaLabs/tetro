@@ -6,13 +6,13 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('../src-tauri/', import.meta.url);
 const catalog = JSON.parse(readFileSync(new URL('model-fingerprints.json', root)));
 const entries = Object.entries(catalog).filter(([key]) => key.startsWith('stt-tinyasr/'));
-if (entries.length !== 4) throw new Error('Incomplete TinyASR catalog');
+if (entries.length !== 3) throw new Error('Incomplete TinyASR catalog');
 mkdirSync(new URL('resources/models/stt-tinyasr/', root), { recursive: true });
 for (const [key, spec] of entries) {
   const path = fileURLToPath(new URL('resources/models/' + key, root));
   const valid = bytes => bytes.length === spec.size && createHash('sha256').update(bytes).digest('hex') === spec.sha256;
+  if (!/^https:\/\/huggingface\.co\/Vana-Labs\/stt-tinyasr\/resolve\/[a-f0-9]{40}\/models\/[\w.-]+\.gz$/.test(spec.source)) throw new Error('Expected pinned TinyASR URL');
   if (existsSync(path) && valid(readFileSync(path))) continue;
-  if (!/^https:\/\/huggingface\.co\/TelegramMessenger\/TinyASR\/resolve\/[a-f0-9]{40}\/models\/[\w.-]+\.gz$/.test(spec.source)) throw new Error('Expected pinned TinyASR URL');
   const response = await fetch(spec.source);
   if (!response.ok) throw new Error(key + ' download failed ' + response.status);
   const bytes = Buffer.from(await response.arrayBuffer());

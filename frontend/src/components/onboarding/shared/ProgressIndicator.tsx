@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Cpu, House, Mic } from 'lucide-react';
+import { Check, Languages, NotebookPen, House, Mic } from 'lucide-react';
 import styles from './ProgressIndicator.module.css';
 
 interface ProgressIndicatorProps {
@@ -10,7 +10,8 @@ interface ProgressIndicatorProps {
 
 const steps = [
   { label: 'Welcome', icon: House },
-  { label: 'Choose models', icon: Cpu },
+  { label: 'Languages', icon: Languages },
+  { label: 'Summaries', icon: NotebookPen },
   { label: 'Permissions', icon: Mic },
 ];
 

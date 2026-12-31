@@ -8,6 +8,7 @@ import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
+import { speechOptions } from '@/lib/tinyasr-languages';
 import { configService } from '@/services/configService';
 import { WhisperAPI } from '@/lib/whisper';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
@@ -49,7 +50,7 @@ export function LanguageSelection({
   } = useConfig();
 
   const displayedLanguage = recordingLanguageCode(provider, transcriptModelConfig.model, selectedLanguage);
-  const availableLanguages = languagesForTranscriptionProvider(LANGUAGES, provider, transcriptModelConfig.model);
+  const availableLanguages = languagesForTranscriptionProvider(speechOptions(LANGUAGES, transcriptModelConfig.model), provider, transcriptModelConfig.model);
   const controlsDisabled = disabled || saving || downloading;
 
   const applyLanguageSelection = async (languageCode: string, useRecommendedArmenianModel = false) => {
@@ -209,7 +210,7 @@ export function LanguageSelection({
             </div>
           )}
           {transcriptModelConfig.model === TINYASR_MODEL && (
-            <p>TinyASR detects Armenian, English, Georgian, Russian and Ukrainian. Choose a language for short recordings.</p>
+            <p>Change your transcription languages in Settings → Models.</p>
           )}
           {transcriptModelConfig.model === COHERE_MODEL && (
             <p>Cohere supports 14 spoken languages. Choose another model for other languages or English translation.</p>

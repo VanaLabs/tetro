@@ -82,6 +82,15 @@ pub struct WhisperEngine {
     download_state_test_hook: std::sync::Mutex<Option<Arc<DownloadStateTestHook>>>,
 }
 
+fn whisper_language(language: Option<&str>) -> (Option<&str>, bool) {
+    match language {
+        Some("auto-translate") => (None, true),
+        Some(code) if !matches!(code, "auto" | "yue") && !code.contains('\0')
+            && whisper_rs::get_lang_id(code).is_some() => (Some(code), false),
+        _ => (None, false),
+    }
+}
+
 impl WhisperEngine {
     /// Detect available GPU acceleration capabilities
     fn detect_gpu_acceleration() -> bool {
@@ -564,11 +573,7 @@ impl WhisperEngine {
         // If language is "auto" or None, use automatic language detection (pass None)
         // If language is "auto-translate", enable translation to English
         // Otherwise, use the specified language code
-        let (language_code, should_translate) = match language.as_deref() {
-            Some("auto") | None => (None, false),
-            Some("auto-translate") => (None, true),
-            Some(lang) => (Some(lang), false),
-        };
+        let (language_code, should_translate) = whisper_language(language.as_deref());
         params.set_language(language_code);
         params.set_translate(should_translate);
         // Names & terms the user asked Tetro to spell exactly.
@@ -688,11 +693,7 @@ impl WhisperEngine {
         // If language is "auto" or None, use automatic language detection (pass None)
         // If language is "auto-translate", enable translation to English
         // Otherwise, use the specified language code
-        let (language_code, should_translate) = match language.as_deref() {
-            Some("auto") | None => (None, false),
-            Some("auto-translate") => (None, true),
-            Some(lang) => (Some(lang), false),
-        };
+        let (language_code, should_translate) = whisper_language(language.as_deref());
         params.set_language(language_code);
         params.set_translate(should_translate);
         // Names & terms the user asked Tetro to spell exactly.
@@ -1272,6 +1273,15 @@ impl WhisperEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whisper_ignores_tinyasr_only_preferences() {
+        for code in ["ky", "ku-Kurmanji", "ku-Sorani", "or", "yue"] {
+            assert_eq!(whisper_language(Some(code)), (None, false));
+        }
+        assert_eq!(whisper_language(Some("ru")), (Some("ru"), false));
+        assert_eq!(whisper_language(Some("auto-translate")), (None, true));
+    }
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;

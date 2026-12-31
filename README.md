@@ -67,7 +67,7 @@ Open **Settings → Models** to pick a transcription model and a summary model. 
 
 | Task | Available choices |
 | --- | --- |
-| Local transcription | **Parakeet** (English only or 25 languages) and **Cohere Transcribe 2 Nano** (14 languages). For Armenian, we recommend **NVIDIA FastConformer**. You can also download **Lapillus v3** as an experimental option. **Telegram TinyASR** comes with Tetro and supports Armenian, English, Georgian, Russian and Ukrainian. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
+| Local transcription | **Parakeet** (English only or 25 languages) and **Cohere Transcribe 2 Nano** (14 languages). For Armenian, we recommend **NVIDIA FastConformer**. You can also download **Lapillus v3** as an experimental option. **Telegram TinyASR** comes with English enabled. Choose from 74 languages during setup or in **Settings → Models → Transcription**. Tetro downloads only the [language packs](https://huggingface.co/Vana-Labs/stt-tinyasr) you need. You can also use larger Whisper models up to Large v3, a version tuned for Armenian or your own compatible GGML `.bin` file. |
 | Local summaries | **Qwen 3.5** (2B or 4B) and **Gemma 3** (1B or 4B). Start with Qwen 3.5 2B. |
 | Optional connections | **Ollama** can run on your computer. You can also connect an OpenAI-compatible server, **OpenAI’s GPT models**, **Anthropic’s Claude**, **OpenRouter** or **Groq**. Remote services may charge for use. |
 

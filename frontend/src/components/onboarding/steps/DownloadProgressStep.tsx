@@ -182,10 +182,10 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
 
   return (
     <OnboardingContainer
-      title="Start with TinyASR"
-      description={starterReady ? "Start recording with the built-in model. You can switch to another model later in Settings → Models." : "Restore TinyASR to finish setup. You can change models later in Settings."}
-      step={2}
-      totalSteps={isMac ? 3 : 2}
+      title="Summaries and action items"
+      description="Get notes and next steps after each meeting. You can download this now or later in Settings."
+      step={3}
+      totalSteps={isMac ? 4 : 3}
       navigationDisabled={finishing}
       footer={<>
         {notesBusy && <p role="status">Downloads continue in the background.</p>}
@@ -196,24 +196,23 @@ export function DownloadProgressStep({ isMac }: { isMac: boolean }) {
       </>}
     >
       <div className={styles.models}>
-        <section>
+        {!starterReady && <section>
           <h2><Mic aria-hidden="true" />Transcription</h2>
           <div className={styles.model}>
             <div>
-              <strong>Telegram TinyASR</strong> <span className={styles.meta}>{starterReady ? 'Built in · ' : ''}76 MB</span>
-              <small>Transcribes Armenian, English, Georgian, Russian and Ukrainian on your device.</small>
+              <strong>Telegram TinyASR</strong> <span className={styles.meta}>39 MB</span>
+              <small>Restore transcription to finish setup.</small>
             </div>
-            {starterReady ? <span className={styles.ready}><Check aria-hidden="true" />Ready</span>
-              : <Button size="sm" className="tetro-key tetro-key-amber" aria-label="Download Telegram TinyASR" onClick={downloadSpeech} disabled={speechStatus === 'downloading'}>
+            <Button size="sm" className="tetro-key tetro-key-amber" aria-label="Download Telegram TinyASR" onClick={downloadSpeech} disabled={speechStatus === 'downloading'}>
                 {speechStatus === 'downloading' ? <Loader2 className="animate-spin" /> : <Download aria-hidden="true" />}
                 {speechStatus === 'downloading' ? 'Downloading' : 'Download'}
-              </Button>}
+              </Button>
           </div>
           {speechStatus === 'downloading' && <progress max={100} value={speechProgress} aria-label="Telegram TinyASR download" />}
           {speechError && <p role="alert">{speechError}</p>}
-        </section>
+        </section>}
         <section>
-          <h2><NotebookPen aria-hidden="true" />Summaries and action items</h2>
+          <h2><NotebookPen aria-hidden="true" />On-device summaries</h2>
           <div className={styles.model}>
             <div>
               <strong>{summaryModelName}</strong> <span className={styles.badge}>Recommended</span> <span className={styles.meta}>{formatSize(summaryMb)}</span>

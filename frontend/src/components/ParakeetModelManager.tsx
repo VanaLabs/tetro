@@ -1,5 +1,6 @@
 'use client';
 import { subscribeModelCatalog, publishModelCatalog } from '@/lib/model-catalog-read';
+import { setTinyAsrLanguages, TINYASR_MODEL } from '@/lib/transcription-language-routing';
 import { modelUseNote } from '@/lib/model-removal';
 import { activateModel, requestModelActivation, cancelModelActivation } from '@/lib/model-activation';
 import { useConfirm } from '@/components/tetro/useConfirm';
@@ -377,7 +378,7 @@ export function ParakeetModelManager({
     const info = models.find(m => m.name === modelName);
     const ok = await confirm({
       title: `Remove ${getModelDisplayName(modelName)}?`,
-      body: <>{info?.status && typeof info.status === 'object' && 'Paused' in info.status ? `This removes ${(info.status.Paused.downloaded_bytes / (1024 * 1024)).toFixed(1)} MB of saved download data. ` : info?.size_mb ? `This frees ${formatFileSize(info.size_mb)}. ` : ''}You can download it again. {modelUseNote('parakeet', modelName, selectedModel === modelName)}</>,
+      body: <>{modelName === TINYASR_MODEL ? 'This removes TinyASR and all its language packs. ' : info?.status && typeof info.status === 'object' && 'Paused' in info.status ? `This removes ${(info.status.Paused.downloaded_bytes / (1024 * 1024)).toFixed(1)} MB of saved download data. ` : info?.size_mb ? `This frees ${formatFileSize(info.size_mb)}. ` : ''}You can download it again. {modelUseNote('parakeet', modelName, selectedModel === modelName)}</>,
       confirm: 'Delete',
     });
     if (!ok) return;
@@ -386,6 +387,12 @@ export function ParakeetModelManager({
 
     try {
       await ParakeetAPI.deleteCorruptedModel(modelName);
+      if (modelName === TINYASR_MODEL) {
+        setTinyAsrLanguages(['en']);
+        window.dispatchEvent(new Event('tinyasr-languages-changed'));
+        window.dispatchEvent(new Event('tinyasr-removed'));
+      }
+
       latestStatusByModelRef.current.delete(modelName);
 
       // Refresh models list

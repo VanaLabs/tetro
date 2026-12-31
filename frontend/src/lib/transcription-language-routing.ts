@@ -1,3 +1,9 @@
+import { LANGUAGES } from '../constants/languages';
+
+export function whisperLanguage(code: string) {
+  return LANGUAGES.some(language => language.code === code) ? code : 'auto';
+}
+
 export const ARMENIAN_WHISPER_MODEL = 'large-v3-turbo-hy';
 // Armenian fine-tune of Whisper large-v3-turbo; also keeps English and Russian words.
 // Armenian-tuned Whisper models, best first. The first one that's installed is used.
@@ -21,7 +27,10 @@ const cohereLanguages = new Set([
 ]);
 
 export const TINYASR_MODEL = 'stt-tinyasr';
-const tinyAsrLanguages = new Set(['auto', 'hy', 'en', 'ka', 'ru', 'uk']);
+let tinyAsrLanguages = new Set(['auto', 'en']);
+export function setTinyAsrLanguages(codes: string[]) {
+  tinyAsrLanguages = new Set(['auto', 'en', ...codes]);
+}
 
 function promptLanguages(id?: string) {
   if (id === COHERE_MODEL) return cohereLanguages;
@@ -36,9 +45,16 @@ export function promptLanguage(id: string | undefined, code: string) {
   return promptLanguages(id)?.has(code) ? code : 'auto';
 }
 
+export function displayedPromptLanguage(id: string | undefined, code: string) {
+  if (id === TINYASR_MODEL && tinyAsrLanguages.size === 2) return 'en';
+  return promptLanguage(id, code);
+}
+
 export function batchLanguage(model: { provider: string; name: string } | undefined, code: string) {
   if (model?.provider === 'parakeet') {
     code = promptLanguage(model.name, code);
+  } else if (model?.provider === 'localWhisper' || model?.provider === 'whisper') {
+    code = whisperLanguage(code);
   }
   return code === 'auto' ? null : code;
 }
@@ -50,6 +66,10 @@ const PARAKEET_VISIBLE_LANGUAGE_CODES = new Set([
   'ru',
   'hy',
 ]);
+
+export function parakeetLanguage(code: string) {
+  return PARAKEET_VISIBLE_LANGUAGE_CODES.has(code) ? code : 'auto';
+}
 
 export type TranscriptionRoute =
   | { kind: 'keep-current' }
@@ -131,6 +151,7 @@ export function languagesForTranscriptionProvider<T extends { code: string }>(
   }
 
   const codes = promptLanguages(model) ?? PARAKEET_VISIBLE_LANGUAGE_CODES;
+  if (model === TINYASR_MODEL && codes.size === 2) return languages.filter(l => l.code === 'en');
   return languages.filter(language => codes.has(language.code));
 }
 

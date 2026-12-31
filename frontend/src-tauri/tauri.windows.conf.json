@@ -2,7 +2,9 @@
   "bundle": {
     "resources": {
       "templates": "templates",
-      "resources/models/stt-tinyasr": "resources/models/stt-tinyasr",
+      "resources/models/stt-tinyasr/en-ru-uk.tzf.gz": "resources/models/stt-tinyasr/en-ru-uk.tzf.gz",
+      "resources/models/stt-tinyasr/silero_vad.onnx.gz": "resources/models/stt-tinyasr/silero_vad.onnx.gz",
+      "resources/models/stt-tinyasr/tinylid.bin.gz": "resources/models/stt-tinyasr/tinylid.bin.gz",
       "binaries/onnxruntime": ".",
       "binaries/ffmpeg-LICENSE.txt": "licenses/ffmpeg-LICENSE.txt",
       "binaries/msvc-runtime": "."

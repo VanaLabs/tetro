@@ -139,6 +139,15 @@ pub async fn reset_onboarding_status<R: Runtime>(
     Ok(())
 }
 
+#[cfg(feature = "dev-profile")]
+static PREVIEW_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "dev-profile")]
+fn preview_languages() -> bool {
+    !PREVIEW_DONE.load(std::sync::atomic::Ordering::Relaxed)
+        && std::env::args().any(|arg| arg == "--preview-languages")
+}
+
 /// Tauri commands for onboarding status
 #[tauri::command]
 pub async fn get_onboarding_status<R: Runtime>(
@@ -147,6 +156,13 @@ pub async fn get_onboarding_status<R: Runtime>(
     let status = load_onboarding_status(&app)
         .await
         .map_err(|e| format!("Failed to load onboarding status: {}", e))?;
+
+    // Preview the language step in an already configured Dev profile without resetting it.
+    #[cfg(feature = "dev-profile")]
+    if status.completed && preview_languages() {
+        return Ok(Some(OnboardingStatus { completed: false, current_step: 2,
+            version: "1.3".into(), ..status }));
+    }
 
     // Return None if it's the default (never saved before)
     // Check if we have any saved data by seeing if the store has the key
@@ -186,6 +202,11 @@ pub async fn complete_onboarding<R: Runtime>(
     model: String,
     summary_ready: bool,
 ) -> Result<(), String> {
+    #[cfg(feature = "dev-profile")]
+    if preview_languages() && load_onboarding_status(&app).await.map_err(|e| e.to_string())?.completed {
+        PREVIEW_DONE.store(true, std::sync::atomic::Ordering::Relaxed);
+        return Ok(());
+    }
     info!("Completing onboarding; summary model ready: {}", summary_ready);
 
     crate::parakeet_engine::commands::parakeet_init().await?;
@@ -224,7 +245,8 @@ pub async fn complete_onboarding<R: Runtime>(
         .map_err(|e| format!("Failed to load onboarding status: {}", e))?;
 
     status.completed = true;
-    status.current_step = 3;
+    status.current_step = if cfg!(target_os = "macos") { 4 } else { 3 };
+    status.version = "1.3".into();
     status.model_status.transcription = Some("downloaded".to_string());
     status.model_status.summary = if summary_ready { "downloaded" } else { "not_downloaded" }.to_string();
     status.model_status.selected_summary_model = Some(model.clone());

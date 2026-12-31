@@ -204,24 +204,19 @@
     "size": 6057556,
     "source": "https://huggingface.co/Vana-Labs/stt-lapillus-v3-armenian/resolve/43965d9d75f4dcf424c5c75921021f30b90cf129/decoder_joint-model.int8.onnx"
   },
-  "stt-tinyasr/ka-hy.tzf.gz": {
-    "sha256": "28977ea8f4dae34968e1bc8f717dc8c34773fdbad97e5991c4fa369e22e5d73b",
-    "size": 36813389,
-    "source": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/ka-hy.tzf.gz"
-  },
   "stt-tinyasr/en-ru-uk.tzf.gz": {
     "sha256": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
     "size": 33400935,
-    "source": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz"
+    "source": "https://huggingface.co/Vana-Labs/stt-tinyasr/resolve/901fad2919a099d348585bb7a76a60d3bf7aaf62/models/en-ru-uk.tzf.gz"
   },
   "stt-tinyasr/tinylid.bin.gz": {
     "sha256": "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
     "size": 3877996,
-    "source": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/tinylid.bin.gz"
+    "source": "https://huggingface.co/Vana-Labs/stt-tinyasr/resolve/901fad2919a099d348585bb7a76a60d3bf7aaf62/models/tinylid.bin.gz"
   },
   "stt-tinyasr/silero_vad.onnx.gz": {
     "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
     "size": 1936861,
-    "source": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz"
+    "source": "https://huggingface.co/Vana-Labs/stt-tinyasr/resolve/901fad2919a099d348585bb7a76a60d3bf7aaf62/models/silero_vad.onnx.gz"
   }
 }

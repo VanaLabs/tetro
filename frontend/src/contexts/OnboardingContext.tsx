@@ -78,12 +78,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
           invoke<boolean>('builtin_ai_is_model_ready', { modelName: model, refresh: true }).catch(() => false),
         ]);
         if (!active) return;
-        // In v1.2, the old overview and download pages became one model page.
+        // Resume older unfinished setups at language selection.
         const savedStep = saved?.current_step || 1;
-        const step = saved && !saved.completed && saved.version !== '1.2'
-          ? (savedStep >= 4 ? 3 : savedStep >= 2 ? 2 : 1)
-          : savedStep;
-        setCurrentStep(Math.min(Math.max(step, 1), 3));
+        const step = saved && !saved.completed && saved.version !== '1.3'
+          ? Math.min(savedStep, 2) : savedStep;
+        setCurrentStep(Math.min(Math.max(step, 1), 4));
         setCompleted(Boolean(saved?.completed));
         setLegacyParakeetStatus(saved?.model_status.parakeet || 'not_downloaded');
         setSelectedSummaryModel(model);
@@ -104,7 +103,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     const timer = setTimeout(() => {
       if (completingRef.current) return;
       const status: OnboardingStatus = {
-        version: '1.2',
+        version: '1.3',
         completed: false,
         current_step: currentStep,
         model_status: {
@@ -144,9 +143,9 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   }, [selectedSummaryModel]);
 
   const goToStep = useCallback((step: number) => {
-    setCurrentStep(Math.max(1, Math.min(step, 3)));
+    setCurrentStep(Math.max(1, Math.min(step, 4)));
   }, []);
-  const goNext = useCallback(() => setCurrentStep((step) => Math.min(step + 1, 3)), []);
+  const goNext = useCallback(() => setCurrentStep((step) => Math.min(step + 1, 4)), []);
   const goPrevious = useCallback(() => setCurrentStep((step) => Math.max(step - 1, 1)), []);
   const setPermissionStatus = useCallback((permission: keyof OnboardingPermissions, status: PermissionStatus) => {
     setPermissions((previous) => ({ ...previous, [permission]: status }));
